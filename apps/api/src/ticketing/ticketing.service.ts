@@ -183,6 +183,8 @@ export class TicketingService {
         ticket.registration.event.organizationId !== organizationId
       )
         throw new NotFoundException('Ticket is not valid for this event');
+      if (ticket.registration.event.status !== 'PUBLISHED')
+        throw new ConflictException('Event is not open for check-in');
       if (ticket.revokedAt || ticket.registration.status !== 'CONFIRMED')
         throw new ConflictException('Ticket is revoked or inactive');
       if (input.sessionId) {

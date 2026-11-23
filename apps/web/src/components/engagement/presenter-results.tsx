@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type { Locale } from '@ventro/types';
 import { text } from '../../lib/marketing/site';
@@ -21,7 +21,7 @@ export function PresenterResults({
   title: string;
   locale: Locale;
 }) {
-  const t = (en: string, ar: string) => text(locale, en, ar);
+  const t = useCallback((en: string, ar: string) => text(locale, en, ar), [locale]);
   const [polls, setPolls] = useState<Poll[]>([]);
   const [message, setMessage] = useState('');
 

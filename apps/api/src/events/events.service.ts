@@ -131,8 +131,13 @@ export class EventsService {
       return view(event);
     });
   }
-  async list(auth: AuthContext, organizationId: string, page: number) {
-    return this.organizations.withTenant(auth, organizationId, 'events:read', async (tx) => {
+  async list(
+    auth: AuthContext,
+    organizationId: string,
+    page: number,
+    permission: 'events:read' | 'checkin:read' = 'events:read',
+  ) {
+    return this.organizations.withTenant(auth, organizationId, permission, async (tx) => {
       const where = { organizationId };
       const [rows, total] = await Promise.all([
         tx.event.findMany({
@@ -166,7 +171,15 @@ export class EventsService {
       if (!current) throw new NotFoundException('Event not found');
       if (current.status === 'CANCELLED')
         throw new ConflictException('Cancelled events cannot be edited');
-      const d = this.dates(input);
+      const d = this.dates({
+        ...input,
+        startsAt: input.startsAt ?? current.startsAt?.toISOString(),
+        endsAt: input.endsAt ?? current.endsAt?.toISOString(),
+        registrationDeadline:
+          input.registrationDeadline === undefined
+            ? current.registrationDeadline?.toISOString()
+            : input.registrationDeadline,
+      });
       let categoryId = current.categoryId;
       if (input.category !== undefined) {
         const name = input.category.trim();
@@ -214,20 +227,41 @@ export class EventsService {
           where: { eventId: id },
           orderBy: { position: 'asc' },
         });
-        await tx.eventSession.deleteMany({ where: { eventId: id } });
-        if (input.sessions.length)
-          await tx.eventSession.createMany({
-            data: input.sessions.map((s, position) => ({
-              eventId: id,
-              title: s.title.trim(),
-              description: s.description?.trim() ?? '',
-              startsAt: new Date(s.startsAt),
-              endsAt: new Date(s.endsAt),
-              position,
-              speakerId:
-                s.speakerIndex === undefined ? null : (speakerRows[s.speakerIndex]?.id ?? null),
-            })),
-          });
+        const ids = input.sessions.flatMap((s) => (s.id ? [s.id] : []));
+        if (
+          new Set(ids).size !== ids.length ||
+          ids.some((id) => !current.sessions.some((s) => s.id === id))
+        )
+          throw new BadRequestException('Invalid session identity');
+        const removed = current.sessions.filter((s) => !ids.includes(s.id)).map((s) => s.id);
+        const templates = await tx.certificateTemplate.findMany({
+          where: { eventId: id },
+          select: { requiredSessionIds: true },
+        });
+        if (
+          (await tx.sessionAttendance.count({ where: { sessionId: { in: removed } } })) ||
+          templates.some(
+            (t) =>
+              Array.isArray(t.requiredSessionIds) &&
+              t.requiredSessionIds.some((x) => removed.includes(String(x))),
+          )
+        )
+          throw new ConflictException('Referenced sessions cannot be removed');
+        await tx.eventSession.deleteMany({ where: { eventId: id, id: { in: removed } } });
+        for (const [position, s] of input.sessions.entries()) {
+          const data = {
+            eventId: id,
+            title: s.title.trim(),
+            description: s.description?.trim() ?? '',
+            startsAt: new Date(s.startsAt),
+            endsAt: new Date(s.endsAt),
+            position,
+            speakerId:
+              s.speakerIndex === undefined ? null : (speakerRows[s.speakerIndex]?.id ?? null),
+          };
+          if (s.id) await tx.eventSession.update({ where: { id: s.id }, data });
+          else await tx.eventSession.create({ data });
+        }
       }
       const saved = await tx.event.findUniqueOrThrow({ where: { id }, include });
       if (saved.status === 'PUBLISHED') this.validatePublish(saved);
@@ -254,6 +288,8 @@ export class EventsService {
     return this.organizations.withTenant(auth, organizationId, permission, async (tx) => {
       const row = await tx.event.findFirst({ where: { id, organizationId }, include });
       if (!row) throw new NotFoundException('Event not found');
+      if (row.status === 'CANCELLED')
+        throw new ConflictException('Cancelled events cannot change state');
       if (action === 'publish') {
         this.validatePublish(row);
         await tx.event.update({
@@ -265,7 +301,6 @@ export class EventsService {
           throw new ConflictException('Only published events can be unpublished');
         await tx.event.update({ where: { id }, data: { status: 'UNPUBLISHED' } });
       } else {
-        if (row.status === 'CANCELLED') throw new ConflictException('Event is already cancelled');
         await tx.event.update({
           where: { id },
           data: { status: 'CANCELLED', cancelledAt: new Date() },
@@ -390,6 +425,7 @@ export class EventsService {
     const where: Prisma.EventWhereInput = {
       status: EventStatus.PUBLISHED,
       visibility: EventVisibility.PUBLIC,
+      organization: { archivedAt: null },
       ...(q
         ? {
             OR: [
@@ -414,7 +450,12 @@ export class EventsService {
   }
   async publicDetail(slug: string) {
     const row = await this.db.event.findFirst({
-      where: { slug, status: 'PUBLISHED', visibility: 'PUBLIC' },
+      where: {
+        slug,
+        status: 'PUBLISHED',
+        visibility: 'PUBLIC',
+        organization: { archivedAt: null },
+      },
       include,
     });
     if (!row) throw new NotFoundException('Event not found');

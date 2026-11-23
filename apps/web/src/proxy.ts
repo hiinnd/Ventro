@@ -40,6 +40,13 @@ export async function proxy(request: NextRequest) {
   const registrationsPage =
     slug[0] === 'registrations' &&
     (slug.length === 1 || (slug.length === 2 && slug[1] === 'confirmation'));
+  const guestTicketPage =
+    slug[0] === 'guest-tickets' &&
+    slug.length === 2 &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(slug[1]!);
+  const confirmationPage =
+    slug.length === 2 && slug[0] === 'registrations' && slug[1] === 'confirmation';
+  const protectedRegistrations = registrationsPage && !confirmationPage;
   const ticketsPage = slug.length === 1 && slug[0] === 'tickets';
   const certificatesPage = slug.length === 1 && slug[0] === 'certificates';
   const publicCertificate =
@@ -57,6 +64,7 @@ export async function proxy(request: NextRequest) {
     !presenterEventRoom &&
     !registrationsPage &&
     !ticketsPage &&
+    !guestTicketPage &&
     !certificatesPage &&
     !publicCertificate &&
     !publicPassport &&
@@ -69,7 +77,7 @@ export async function proxy(request: NextRequest) {
     locale &&
     (authPage === 'account' ||
       workspace ||
-      registrationsPage ||
+      protectedRegistrations ||
       ticketsPage ||
       certificatesPage ||
       liveEventRoom ||
@@ -82,7 +90,7 @@ export async function proxy(request: NextRequest) {
         url.searchParams.set(
           'next',
           workspace ||
-            registrationsPage ||
+            protectedRegistrations ||
             ticketsPage ||
             certificatesPage ||
             liveEventRoom ||
@@ -119,7 +127,14 @@ export async function proxy(request: NextRequest) {
           );
         if (!upstream.ok) throw new Error('Organization unavailable');
         const org = organizationSchema.parse(await upstream.json());
-        if (workspace === 'dashboard' && !hasOrganizationPermission(org.role, 'dashboard:read'))
+        if (
+          workspace === 'dashboard' &&
+          !hasOrganizationPermission(org.role, 'dashboard:read') &&
+          !(
+            hasOrganizationPermission(org.role, 'checkin:read') &&
+            (!slug[3] || slug[3] === 'attendees')
+          )
+        )
           return new NextResponse(
             locale === 'ar' ? 'الوصول للمنظّمين فقط.' : 'Organizer access is required.',
             { status: 403, headers: { 'Cache-Control': 'no-store' } },
@@ -147,6 +162,7 @@ export async function proxy(request: NextRequest) {
     authPage ||
     workspace ||
     registrationsPage ||
+    guestTicketPage ||
     ticketsPage ||
     certificatesPage ||
     liveEventRoom ||

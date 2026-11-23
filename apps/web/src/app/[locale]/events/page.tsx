@@ -4,12 +4,21 @@ import { authApiUrl } from '../../../lib/auth/server';
 export const dynamic = 'force-dynamic';
 export default async function Page({ params }: { params: Promise<{ locale: 'en' | 'ar' }> }) {
   const { locale } = await params;
-  let items: Event[] = [];
-  try {
-    const r = await fetch(new URL('/api/v1/events', authApiUrl('session')), { cache: 'no-store' });
-    if (r.ok) items = eventListSchema.parse(await r.json()).items;
-  } catch {
-    items = [];
+  const items: Event[] = [];
+  {
+    const url = new URL('/api/v1/events', authApiUrl('session'));
+    for (let page = 1; ; page++) {
+      url.searchParams.set('page', String(page));
+      const r = await fetch(url, {
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!r.ok) throw new Error('Events temporarily unavailable');
+      const result = eventListSchema.parse(await r.json());
+      items.push(...result.items);
+      if (!result.items.length || items.length >= result.total) break;
+    }
   }
   return <PublicEvents locale={locale} events={items} />;
 }

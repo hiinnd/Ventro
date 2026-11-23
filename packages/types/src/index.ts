@@ -267,6 +267,10 @@ export const registrationReceiptSchema = z.object({
   ticketAvailable: z.boolean(),
   emailNotificationQueued: z.boolean(),
   registrationType: z.enum(['GUEST', 'ACCOUNT']),
+  confirmationToken: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
 });
 export const registrationListSchema = paginatedSchema(
   z.object({
@@ -315,7 +319,7 @@ export const checkInDashboardSchema = z.object({
 export const checkInReceiptSchema = z.object({
   status: z.literal('CONFIRMED'),
   scope: z.enum(['EVENT', 'SESSION']),
-  attendee: z.uuid(),
+  attendee: z.string(),
   checkedInAt: z.iso.datetime(),
   session: z.string().optional(),
 });

@@ -152,6 +152,7 @@ test('previews respond to keyboard input, event filters and dialogs work, and CT
   await page.goto('/en');
   const preview = page.getByTestId('product-preview');
   const plan = preview.getByRole('tab', { name: 'Plan the moment' });
+  await expect(plan).toBeVisible();
   await plan.focus();
   await page.keyboard.press('ArrowRight');
   await expect(preview.getByRole('tab', { name: 'Welcome people' })).toHaveAttribute(

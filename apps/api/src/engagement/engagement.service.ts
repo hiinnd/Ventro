@@ -15,8 +15,8 @@ export class EngagementService {
     private readonly audit: AuditService,
   ) {}
   private async organizer(auth: AuthContext, eventId: string) {
-    const event = await this.db.event.findUnique({
-      where: { id: eventId },
+    const event = await this.db.event.findFirst({
+      where: { id: eventId, organization: { archivedAt: null } },
       select: { id: true, organizationId: true },
     });
     if (!event) throw new NotFoundException('Event not found');
@@ -31,7 +31,7 @@ export class EngagementService {
   }
   async room(auth: AuthContext, eventId: string) {
     const event = await this.db.event.findFirst({
-      where: { id: eventId, status: 'PUBLISHED' },
+      where: { id: eventId, status: 'PUBLISHED', organization: { archivedAt: null } },
       select: { id: true, organizationId: true },
     });
     if (!event) throw new NotFoundException('Event room is unavailable');
@@ -254,6 +254,15 @@ export class EngagementService {
       event.organizationId,
     );
     return updated;
+  }
+  async questionEvent(auth: AuthContext, questionId: string) {
+    const question = await this.db.question.findUnique({
+      where: { id: questionId },
+      select: { eventId: true },
+    });
+    if (!question) throw new NotFoundException('Question not found');
+    await this.room(auth, question.eventId);
+    return question.eventId;
   }
   async questions(eventId: string) {
     const rows = await this.db.question.findMany({

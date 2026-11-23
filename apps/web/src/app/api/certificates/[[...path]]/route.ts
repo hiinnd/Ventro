@@ -37,6 +37,8 @@ async function relay(request: Request, context: { params: Promise<{ path?: strin
       headers,
       body,
       cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
     });
     if (upstream.headers.get('content-type')?.includes('application/pdf'))
       return new NextResponse(upstream.body, {

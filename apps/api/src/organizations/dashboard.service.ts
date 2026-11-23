@@ -242,7 +242,7 @@ export class DashboardService {
           where: { organizationId: id, status: 'GENERATED', issuedAt: { gte: start } },
         }),
         tx.$queryRaw<Array<{ date: string; registrations: number; checkins: number }>>(
-          Prisma.sql`SELECT day::date::text AS date, COALESCE(r.count,0)::int AS registrations, COALESCE(c.count,0)::int AS checkins FROM generate_series(${start}::timestamptz, ${now}::timestamptz, interval '1 day') day LEFT JOIN (SELECT date_trunc('day', "createdAt") day, count(*) count FROM "Registration" r JOIN "Event" e ON e.id=r."eventId" WHERE e."organizationId"=${id}::uuid AND r."status"='CONFIRMED' AND r."createdAt">=${start} GROUP BY 1) r ON r.day=date_trunc('day',day) LEFT JOIN (SELECT date_trunc('day', ci."createdAt") day, count(*) count FROM "CheckIn" ci JOIN "Event" e ON e.id=ci."eventId" WHERE e."organizationId"=${id}::uuid AND ci."createdAt">=${start} GROUP BY 1) c ON c.day=date_trunc('day',day) ORDER BY day`,
+          Prisma.sql`SELECT day::date::text AS date, COALESCE(r.count,0)::int AS registrations, COALESCE(c.count,0)::int AS checkins FROM generate_series(${start}::timestamptz, ${now}::timestamptz, interval '1 day') day LEFT JOIN (SELECT date_trunc('day', r."createdAt") day, count(*) count FROM "Registration" r JOIN "Event" e ON e.id=r."eventId" WHERE e."organizationId"=${id}::uuid AND r."status"='CONFIRMED' AND r."createdAt">=${start} GROUP BY 1) r ON r.day=date_trunc('day',day) LEFT JOIN (SELECT date_trunc('day', ci."createdAt") day, count(*) count FROM "CheckIn" ci JOIN "Event" e ON e.id=ci."eventId" WHERE e."organizationId"=${id}::uuid AND ci."createdAt">=${start} GROUP BY 1) c ON c.day=date_trunc('day',day) ORDER BY day`,
         ),
         tx.event.findMany({
           where: { organizationId: id },

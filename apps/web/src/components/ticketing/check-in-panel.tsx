@@ -31,7 +31,12 @@ export function CheckInPanel({
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const events = useDashboardData('organizations/' + organization.id + '/events', eventListSchema);
+  const events = useDashboardData(
+    'organizations/' + organization.id + '/events/check-in-options',
+    eventListSchema,
+    undefined,
+    true,
+  );
   const dashboard = useDashboardData(
     eventId ? 'organizations/' + organization.id + '/events/' + eventId + '/check-in' : null,
     checkInDashboardSchema,

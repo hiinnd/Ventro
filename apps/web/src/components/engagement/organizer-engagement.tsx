@@ -26,7 +26,12 @@ export function OrganizerEngagement({
   const [multiple, setMultiple] = useState(false);
   const [polls, setPolls] = useState<Poll[]>([]);
   const [message, setMessage] = useState('');
-  const events = useDashboardData('organizations/' + organization.id + '/events', eventListSchema);
+  const events = useDashboardData(
+    'organizations/' + organization.id + '/events',
+    eventListSchema,
+    undefined,
+    true,
+  );
   const request = async (path: string, body?: object) => {
     const r = await fetch('/api/engagement/' + path, {
       method: body ? 'POST' : 'GET',

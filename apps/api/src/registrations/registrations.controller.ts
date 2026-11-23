@@ -16,7 +16,6 @@ import {
   AuthRate,
   AuthRateGuard,
   AuthCookieService,
-  AuthService,
   SessionGuard,
   VerifiedEmailGuard,
   authenticated,
@@ -26,6 +25,7 @@ import {
 import { OrganizationOriginGuard } from '../organizations/organization.guards';
 import { RegistrationListQuery, SaveFormDto, SubmitRegistrationDto } from './registration.dto';
 import { RegistrationsService } from './registrations.service';
+import { AuthService } from '../auth/auth.service';
 const uuid = new ParseUUIDPipe({ version: '4' });
 @ApiTags('Registrations')
 @ApiCookieAuth('ventro-session')
@@ -85,6 +85,23 @@ export class PublicRegistrationController {
     if (body.registrationType !== 'GUEST' && (!account || !account.user.emailVerifiedAt))
       throw new ForbiddenException('Sign in with a verified VENTRO account to register this way');
     return this.registrations.submit(account, slug, body, auditContext(r));
+  }
+  @Get('registrations/:registrationId/receipt') async receipt(
+    @Req() r: AuthRequest,
+    @Param('registrationId', uuid) id: string,
+    @Query('token') token?: string,
+  ) {
+    let account = null;
+    if (!token) {
+      try {
+        account = await this.auth.authenticate(this.cookies.read(r));
+      } catch {
+        throw new ForbiddenException('Sign in to view this registration');
+      }
+    }
+    if (token && !/^[a-f0-9]{64}$/.test(token))
+      throw new ForbiddenException('Registration unavailable');
+    return this.registrations.receipt(id, account, token);
   }
   @Get('registrations/me') @UseGuards(SessionGuard, VerifiedEmailGuard) mine(
     @Req() r: AuthRequest,

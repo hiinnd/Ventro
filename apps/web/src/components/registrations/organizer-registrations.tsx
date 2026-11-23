@@ -9,6 +9,7 @@ import {
 import { Button, EmptyState, Input } from '@ventro/ui';
 import { text } from '../../lib/marketing/site';
 import {
+  dashboardRequest,
   DashboardFailure,
   DashboardPagination,
   DashboardSkeleton,
@@ -29,7 +30,12 @@ export function OrganizerRegistrations({
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const events = useDashboardData('organizations/' + organization.id + '/events', eventListSchema);
+  const events = useDashboardData(
+    'organizations/' + organization.id + '/events',
+    eventListSchema,
+    undefined,
+    true,
+  );
   const listPath = eventId
     ? 'registrations/organizations/' +
       organization.id +
@@ -39,26 +45,62 @@ export function OrganizerRegistrations({
       page +
       '&q=' +
       encodeURIComponent(query) +
-      '&status=' +
-      status
+      (status ? '&status=' + status : '')
     : null;
   const list = useDashboardData(listPath, registrationListSchema);
-  const exportCsv = () => {
-    if (!list.data) return;
-    const escape = (v: unknown) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
-    const rows = [
-      ['Name', 'Email', 'Status', 'Registered at'],
-      ...list.data.items.map((x) => [x.name, x.email, x.status, x.createdAt]),
-    ];
-    const blob = new Blob([rows.map((r) => r.map(escape).join(',')).join('\n')], {
-      type: 'text/csv;charset=utf-8',
-    });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'ventro-registrations.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
+  const exportCsv = async () => {
+    if (!list.data || !listPath) return;
+    try {
+      const items: typeof list.data.items = [];
+      for (let nextPage = 1; ; nextPage++) {
+        const url = new URL(listPath, location.origin);
+        url.searchParams.set('page', String(nextPage));
+        const result = await dashboardRequest(
+          url.pathname.slice(1) + url.search,
+          registrationListSchema,
+        );
+        items.push(...result.items);
+        if (!result.items.length || items.length >= result.total) break;
+      }
+      const keys = [...new Set(items.flatMap((row) => row.answers.map((answer) => answer.key)))];
+      const escape = (value: unknown) => {
+        const raw = typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
+        const safe = /^\s*[=+@-]/.test(raw) ? "'" + raw : raw;
+        return '"' + safe.replaceAll('"', '""') + '"';
+      };
+      const rows = [
+        [
+          t('Name', 'الاسم'),
+          t('Email', 'البريد'),
+          t('Status', 'الحالة'),
+          t('Registered at', 'تاريخ التسجيل'),
+          ...keys,
+        ],
+        ...items.map((row) => [
+          row.name,
+          row.email,
+          row.status,
+          row.createdAt,
+          ...keys.map((key) => row.answers.find((answer) => answer.key === key)?.value ?? ''),
+        ]),
+      ];
+      const blob = new Blob(
+        ['\uFEFF' + rows.map((row) => row.map(escape).join(',')).join('\r\n')],
+        { type: 'text/csv;charset=utf-8' },
+      );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'ventro-registrations.csv';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      alert(
+        t('Unable to export registrations. Please retry.', 'تعذر تصدير التسجيلات. حاول مجددًا.'),
+      );
+    }
   };
+
   return (
     <section className="grid gap-5">
       <div className="dash-panel">
@@ -101,7 +143,12 @@ export function OrganizerRegistrations({
             </Button>
           </div>
           {tab === 'form' ? (
-            <FormBuilder locale={locale} organizationId={organization.id} eventId={eventId} />
+            <FormBuilder
+              key={eventId}
+              locale={locale}
+              organizationId={organization.id}
+              eventId={eventId}
+            />
           ) : (
             <>
               <div className="flex flex-wrap gap-3 mb-4">

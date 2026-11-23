@@ -65,8 +65,10 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
     return {
       host: url.hostname,
       port: Number(url.port || 6379),
-      username: url.username || undefined,
-      password: url.password || undefined,
+      username: decodeURIComponent(url.username) || undefined,
+      password: decodeURIComponent(url.password) || undefined,
+      db: Number(url.pathname.slice(1) || 0),
+      tls: url.protocol === 'rediss:' ? {} : undefined,
       maxRetriesPerRequest: null,
     };
   }
@@ -309,8 +311,8 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
     try {
       const issuedAt = certificate.issuedAt ?? new Date();
       const pdfData = await this.pdf({ ...certificate, issuedAt });
-      await this.db.certificate.update({
-        where: { id: certificate.id },
+      await this.db.certificate.updateMany({
+        where: { id: certificate.id, revokedAt: null, status: { not: 'REVOKED' } },
         data: {
           status: 'GENERATED',
           issuedAt,
@@ -319,8 +321,8 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
         },
       });
     } catch (error) {
-      await this.db.certificate.update({
-        where: { id: certificateId },
+      await this.db.certificate.updateMany({
+        where: { id: certificateId, revokedAt: null, status: { not: 'REVOKED' } },
         data: { status: 'FAILED' },
       });
       throw error;
@@ -379,7 +381,12 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
   async download(auth: AuthContext, certificateId: string) {
     return this.orgs.withVerifiedActor(auth, async (tx) => {
       const row = await tx.certificate.findFirst({
-        where: { id: certificateId, registration: { userId: auth.user.id }, status: 'GENERATED' },
+        where: {
+          id: certificateId,
+          registration: { userId: auth.user.id },
+          status: 'GENERATED',
+          revokedAt: null,
+        },
         select: { pdfData: true, verificationId: true },
       });
       if (!row?.pdfData) throw new NotFoundException('Certificate PDF is unavailable');
@@ -400,7 +407,7 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
     });
     if (!row) throw new NotFoundException('Certificate not found');
     return {
-      valid: row.status === 'GENERATED',
+      valid: row.status === 'GENERATED' && row.revokedAt === null,
       recipientName: row.recipientName,
       eventTitle: row.eventTitle,
       organizationName: row.organization.name,
@@ -425,7 +432,7 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
   }
   private async passportData(tx: Prisma.TransactionClient, passport: PassportRow) {
     const certificates = await tx.certificate.findMany({
-      where: { registration: { userId: passport.userId }, status: 'GENERATED' },
+      where: { registration: { userId: passport.userId }, status: 'GENERATED', revokedAt: null },
       orderBy: { issuedAt: 'desc' },
       select: {
         id: true,
@@ -446,7 +453,13 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
     return {
       slug: passport.slug,
       name: passport.user.name,
-      settings: passport.settings,
+      settings: {
+        profileVisible: passport.settings.profileVisible,
+        eventsVisible: passport.settings.eventsVisible,
+        certificatesVisible: passport.settings.certificatesVisible,
+        attendanceVisible: passport.settings.attendanceVisible,
+        learningHoursVisible: passport.settings.learningHoursVisible,
+      },
       certificates: certificates.map((x) => ({
         ...x,
         issuedAt: x.issuedAt?.toISOString() ?? null,

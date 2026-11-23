@@ -5,7 +5,9 @@ import {
   ConnectedSocket,
   MessageBody,
 } from '@nestjs/websockets';
+import { ForbiddenException } from '@nestjs/common';
 import type { Server, Socket } from 'socket.io';
+import { z } from 'zod';
 import { AuthCookieService } from '../auth/auth.guards';
 import { AuthService } from '../auth/auth.service';
 import { ConfigService } from '@nestjs/config';
@@ -22,7 +24,9 @@ export class EngagementGateway {
   ) {}
   private async context(client: Socket) {
     const request = { headers: { cookie: client.handshake.headers.cookie } } as never;
-    return this.auth.authenticate(this.cookies.read(request));
+    const auth = await this.auth.authenticate(this.cookies.read(request));
+    if (!auth.user.emailVerifiedAt) throw new ForbiddenException('Verify your email');
+    return auth;
   }
   private room(id: string) {
     return 'event:' + id;
@@ -39,17 +43,40 @@ export class EngagementGateway {
       client.disconnect();
     }
   }
+  private async broadcast(eventId: string, event: string, payload: unknown) {
+    try {
+      const clients = await this.server.in(this.room(eventId)).fetchSockets();
+      await Promise.all(
+        clients.map(async (client) => {
+          try {
+            await this.engagement.room(await this.context(client as unknown as Socket), eventId);
+            client.emit(event, payload);
+          } catch {
+            await client.leave(this.room(eventId));
+            client.disconnect();
+          }
+        }),
+      );
+    } catch {
+      /* A disconnected adapter must not turn a committed write into a false failure. */
+    }
+  }
+  emitResults(eventId: string, result: unknown) {
+    void this.broadcast(eventId, 'poll:results', result);
+  }
   emitPoll(eventId: string, poll: unknown) {
-    this.server.to(this.room(eventId)).emit('poll:update', poll);
+    if ((poll as { status?: string }).status === 'DRAFT') return;
+    void this.broadcast(eventId, 'poll:update', poll);
   }
   emitQuestions(eventId: string, questions: unknown) {
-    this.server.to(this.room(eventId)).emit('questions:update', questions);
+    void this.broadcast(eventId, 'questions:update', questions);
   }
   @SubscribeMessage('room:join') async join(
     @ConnectedSocket() client: Socket,
     @MessageBody() body: { eventId: string },
   ) {
     try {
+      body = z.object({ eventId: z.uuid() }).strict().parse(body);
       const auth = await this.context(client);
       await this.engagement.room(auth, body.eventId);
       await client.join(this.room(body.eventId));
@@ -64,12 +91,16 @@ export class EngagementGateway {
     @MessageBody() body: { pollId: string; optionIds: string[] },
   ) {
     try {
+      body = z
+        .object({ pollId: z.uuid(), optionIds: z.array(z.uuid()).min(1).max(20) })
+        .strict()
+        .parse(body);
       const result = await this.engagement.vote(
         await this.context(client),
         body.pollId,
         body.optionIds,
       );
-      this.server.to(this.room(result.eventId)).emit('poll:results', result);
+      await this.broadcast(result.eventId, 'poll:results', result);
       client.emit('poll:confirmed', result);
     } catch {
       client.emit('action:error', { message: 'Vote could not be recorded' });
@@ -80,12 +111,18 @@ export class EngagementGateway {
     @MessageBody() body: { eventId: string; content: string },
   ) {
     try {
+      body = z
+        .object({ eventId: z.uuid(), content: z.string().trim().min(1).max(1000) })
+        .strict()
+        .parse(body);
       await this.engagement.ask(await this.context(client), body.eventId, body.content, {
         network: client.handshake.address,
       });
-      this.server
-        .to(this.room(body.eventId))
-        .emit('questions:update', await this.engagement.questions(body.eventId));
+      await this.broadcast(
+        body.eventId,
+        'questions:update',
+        await this.engagement.questions(body.eventId),
+      );
     } catch {
       client.emit('action:error', { message: 'Question could not be submitted' });
     }
@@ -95,8 +132,11 @@ export class EngagementGateway {
     @MessageBody() body: { questionId: string; eventId: string },
   ) {
     try {
-      const rows = await this.engagement.upvote(await this.context(client), body.questionId);
-      this.server.to(this.room(body.eventId)).emit('questions:update', rows);
+      body = z.object({ questionId: z.uuid(), eventId: z.uuid() }).strict().parse(body);
+      const auth = await this.context(client);
+      const eventId = await this.engagement.questionEvent(auth, body.questionId);
+      const rows = await this.engagement.upvote(auth, body.questionId);
+      await this.broadcast(eventId, 'questions:update', rows);
     } catch {
       client.emit('action:error', { message: 'Vote could not be recorded' });
     }

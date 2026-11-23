@@ -8,6 +8,7 @@ import {
   type Organization,
 } from '@ventro/types';
 import { Badge, Button, EmptyState, Input, Modal } from '@ventro/ui';
+import { eventLocalTime, eventInstant } from '../../lib/events-time';
 import { text } from '../../lib/marketing/site';
 import {
   DashboardFailure,
@@ -18,13 +19,14 @@ import {
 
 type Speaker = { name: string; title: string; bio: string };
 type Agenda = {
+  id?: string;
   title: string;
   description: string;
   startsAt: string;
   endsAt: string;
   speakerIndex: string;
 };
-const toLocal = (value: string | null) => (value ? new Date(value).toISOString().slice(0, 16) : '');
+
 const steps = ['Essentials', 'Schedule', 'People & agenda', 'Review'];
 
 export function EventsPanel({
@@ -40,6 +42,8 @@ export function EventsPanel({
   const list = useDashboardData(
     'organizations/' + organization.id + '/events?page=1',
     eventListSchema,
+    undefined,
+    true,
   );
   async function create() {
     try {
@@ -129,6 +133,7 @@ function EventBuilder({
 }) {
   const t = (en: string, ar: string) => text(locale, en, ar);
   const [step, setStep] = useState(0);
+  const [eventStatus, setEventStatus] = useState<Event['status']>('DRAFT');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -149,6 +154,7 @@ function EventBuilder({
   useEffect(() => {
     if (!event) return;
     setStep(0);
+    setEventStatus(event.status);
     setTitle(event.title);
     setDescription(event.description);
     setCategory(event.category ?? '');
@@ -157,17 +163,18 @@ function EventBuilder({
     setVenue(event.venue);
     setOnlineUrl(event.onlineUrl);
     setTimezone(event.timezone);
-    setStartsAt(toLocal(event.startsAt));
-    setEndsAt(toLocal(event.endsAt));
+    setStartsAt(eventLocalTime(event.startsAt, event.timezone));
+    setEndsAt(eventLocalTime(event.endsAt, event.timezone));
     setCapacity(event.capacity?.toString() ?? '');
-    setDeadline(toLocal(event.registrationDeadline));
+    setDeadline(eventLocalTime(event.registrationDeadline, event.timezone));
     setSpeakers(event.speakers.map((x) => ({ name: x.name, title: x.title, bio: x.bio })));
     setSessions(
       event.sessions.map((x) => ({
+        id: x.id,
         title: x.title,
         description: x.description,
-        startsAt: toLocal(x.startsAt),
-        endsAt: toLocal(x.endsAt),
+        startsAt: eventLocalTime(x.startsAt, event.timezone),
+        endsAt: eventLocalTime(x.endsAt, event.timezone),
         speakerIndex: x.speakerId
           ? String(event.speakers.findIndex((s) => s.id === x.speakerId))
           : '',
@@ -178,7 +185,7 @@ function EventBuilder({
   }, [event]);
   if (!event) return null;
   const base = 'organizations/' + organizationId + '/events/' + event.id;
-  const body = {
+  const makeBody = () => ({
     title,
     description,
     category,
@@ -187,23 +194,29 @@ function EventBuilder({
     venue,
     onlineUrl,
     timezone,
-    startsAt: startsAt ? new Date(startsAt).toISOString() : undefined,
-    endsAt: endsAt ? new Date(endsAt).toISOString() : undefined,
+    startsAt: startsAt ? eventInstant(startsAt, timezone) : undefined,
+    endsAt: endsAt ? eventInstant(endsAt, timezone) : undefined,
     capacity: capacity ? Number(capacity) : null,
-    registrationDeadline: deadline ? new Date(deadline).toISOString() : null,
+    registrationDeadline: deadline ? eventInstant(deadline, timezone) : null,
     speakers,
     sessions: sessions.map((s) => ({
       ...s,
       speakerIndex: s.speakerIndex === '' ? undefined : Number(s.speakerIndex),
-      startsAt: new Date(s.startsAt).toISOString(),
-      endsAt: new Date(s.endsAt).toISOString(),
+      startsAt: eventInstant(s.startsAt, timezone),
+      endsAt: eventInstant(s.endsAt, timezone),
     })),
-  };
+  });
   async function save(publish = false) {
     setPending(true);
     setError('');
     try {
-      await dashboardRequest(base, eventSchema, { method: 'PATCH', body });
+      const persisted = await dashboardRequest(base, eventSchema, {
+        method: 'PATCH',
+        body: makeBody(),
+      });
+      setSessions((rows) =>
+        rows.map((row, index) => ({ ...row, id: persisted.sessions[index]?.id })),
+      );
       if (publish) {
         if (
           !confirm(
@@ -215,6 +228,7 @@ function EventBuilder({
         )
           return;
         await dashboardRequest(base + '/publish', eventSchema, { body: {} });
+        setEventStatus('PUBLISHED');
       }
       saved();
       setNotice(
@@ -239,6 +253,7 @@ function EventBuilder({
       else {
         setNotice(t('Event updated.', 'تم تحديث الفعالية.'));
         setTitle(result.title);
+        setEventStatus(result.status);
       }
       saved();
     } catch {
@@ -510,7 +525,7 @@ function EventBuilder({
               <dd>{visibility}</dd>
             </div>
           </dl>
-          {event.status === 'PUBLISHED' && (
+          {eventStatus === 'PUBLISHED' && (
             <div className="flex gap-3">
               <Button variant="outline" disabled={pending} onClick={() => void action('unpublish')}>
                 {t('Unpublish', 'إلغاء النشر')}
@@ -541,10 +556,7 @@ function EventBuilder({
           </Button>
         )}
         {step === 3 && (
-          <Button
-            disabled={pending || event.status === 'CANCELLED'}
-            onClick={() => void save(true)}
-          >
+          <Button disabled={pending || eventStatus === 'CANCELLED'} onClick={() => void save(true)}>
             {t('Publish event', 'نشر الفعالية')}
           </Button>
         )}

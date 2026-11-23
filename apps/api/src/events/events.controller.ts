@@ -49,6 +49,13 @@ export class EventsController {
   ) {
     return this.events.create(authenticated(r), org, auditContext(r));
   }
+  @Get('check-in-options') checkInOptions(
+    @Req() r: AuthRequest,
+    @Param('organizationId', uuid) org: string,
+    @Query() q: PublicEventQuery,
+  ) {
+    return this.events.list(authenticated(r), org, q.page, 'checkin:read');
+  }
   @Get(':eventId') get(
     @Req() r: AuthRequest,
     @Param('organizationId', uuid) org: string,

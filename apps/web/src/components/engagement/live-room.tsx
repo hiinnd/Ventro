@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { Button } from '@ventro/ui';
 import type { Locale } from '@ventro/types';
@@ -20,7 +20,7 @@ export function LiveRoom({
   eventId: string;
   title: string;
 }) {
-  const t = (en: string, ar: string) => text(locale, en, ar);
+  const t = useCallback((en: string, ar: string) => text(locale, en, ar), [locale]);
   const [polls, setPolls] = useState<Poll[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [selected, setSelected] = useState<Record<string, string[]>>({});
@@ -69,7 +69,7 @@ export function LiveRoom({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Ventro-CSRF': '1' },
       body: JSON.stringify(body),
-    });
+    }).catch(() => ({ ok: false }));
   async function vote(poll: Poll) {
     const response = await post('polls/' + poll.id + '/vote', {
       optionIds: selected[poll.id] ?? [],

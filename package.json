@@ -32,7 +32,8 @@
     "platform:admin": "pnpm --filter @ventro/api platform:admin",
     "brand:generate": "node scripts/generate-brand.mjs",
     "brand:check": "node scripts/generate-brand.mjs --check",
-    "test:ui": "pnpm db:generate && pnpm --filter @ventro/types build && pnpm --filter @ventro/api build && pnpm --filter @ventro/web test:ui"
+    "test:ui": "pnpm db:generate && pnpm --filter @ventro/types build && pnpm --filter @ventro/api build && pnpm --filter @ventro/web test:ui",
+    "test:integration:ui": "pnpm db:generate && pnpm --filter @ventro/types build && pnpm --filter @ventro/api build && pnpm --filter @ventro/web build && node scripts/verify-integrations.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

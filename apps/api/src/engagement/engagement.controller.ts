@@ -93,12 +93,14 @@ export class EngagementController {
     this.gateway.emitPoll(poll.eventId, poll);
     return poll;
   }
-  @Post('polls/:pollId/vote') @HttpCode(200) @AuthRate('profile') vote(
+  @Post('polls/:pollId/vote') @HttpCode(200) @AuthRate('profile') async vote(
     @Req() r: AuthRequest,
     @Param('pollId', uuid) pollId: string,
     @Body() body: VotePollDto,
   ) {
-    return this.engagement.vote(authenticated(r), pollId, body.optionIds);
+    const result = await this.engagement.vote(authenticated(r), pollId, body.optionIds);
+    this.gateway.emitResults(result.eventId, result);
+    return result;
   }
   @Get('events/:eventId/questions') questions(
     @Req() r: AuthRequest,

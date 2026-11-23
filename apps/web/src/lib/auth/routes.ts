@@ -7,6 +7,9 @@ export function safeLoginDestination(value: string | null, locale: Locale): stri
     ).test(value);
     if (
       value === '/' + locale + '/account' ||
+      ['tickets', 'registrations', 'certificates'].some(
+        (page) => value === '/' + locale + '/' + page,
+      ) ||
       workspacePage(value.split('/').slice(2)) ||
       eventRoom
     )

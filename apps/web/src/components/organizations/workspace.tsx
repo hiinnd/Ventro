@@ -239,7 +239,8 @@ export function Workspace({
             {organization && (
               <>
                 <p className="workspace-nav-label mt-6 truncate">{organization.name}</p>
-                {hasOrganizationPermission(organization.role, 'dashboard:read') && (
+                {(hasOrganizationPermission(organization.role, 'dashboard:read') ||
+                  hasOrganizationPermission(organization.role, 'checkin:read')) && (
                   <SidebarLink href={orgBase + '/dashboard'}>
                     <Icon name="menu" />
                     {t('Organizer dashboard', 'لوحة المنظّم')}
@@ -568,7 +569,8 @@ function Organizations({
               {t('Open organization', 'فتح المؤسسة')}
               <Icon name="next" className="rtl:rotate-180" />
             </Button>
-            {hasOrganizationPermission(org.role, 'dashboard:read') && (
+            {(hasOrganizationPermission(org.role, 'dashboard:read') ||
+              hasOrganizationPermission(org.role, 'checkin:read')) && (
               <Button
                 disabled={action.pending}
                 onClick={() =>

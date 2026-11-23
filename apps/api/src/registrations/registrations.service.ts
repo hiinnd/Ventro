@@ -80,6 +80,7 @@ export class RegistrationsService {
   ) {
     this.checkSchema(input);
     return this.orgs.withTenant(auth, org, 'events:write', async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${eventId}::uuid AND "organizationId" = ${org}::uuid FOR UPDATE`;
       const event = await tx.event.findFirst({ where: { id: eventId, organizationId: org } });
       if (!event) throw new NotFoundException('Event not found');
       const form = await tx.registrationForm.upsert({
@@ -87,21 +88,37 @@ export class RegistrationsService {
         create: { eventId, status: 'DRAFT' },
         update: {},
       });
-      await tx.formField.deleteMany({ where: { registrationFormId: form.id } });
-      if (input.fields.length)
-        await tx.formField.createMany({
-          data: input.fields.map((f, position) => ({
-            registrationFormId: form.id,
-            key: f.key,
-            type: f.type,
-            label: f.label.trim(),
-            helpText: f.helpText?.trim() ?? '',
-            required: f.required,
-            options: f.options ?? Prisma.JsonNull,
-            visibilityRule: f.visibilityRule ?? Prisma.JsonNull,
-            position,
-          })),
+      const removed = await tx.formField.findMany({
+        where: { registrationFormId: form.id, key: { notIn: input.fields.map((f) => f.key) } },
+        select: { id: true, _count: { select: { answers: true } } },
+      });
+      if (removed.some((f) => f._count.answers > 0))
+        throw formError('Fields with responses cannot be removed');
+      await tx.formField.deleteMany({ where: { id: { in: removed.map((f) => f.id) } } });
+      for (const [position, f] of input.fields.entries()) {
+        const existing = await tx.formField.findUnique({
+          where: { registrationFormId_key: { registrationFormId: form.id, key: f.key } },
+          include: { _count: { select: { answers: true } } },
         });
+        if (existing && existing.type !== f.type && existing._count.answers > 0)
+          throw formError('The type of a field with responses cannot change');
+        const data = {
+          registrationFormId: form.id,
+          key: f.key,
+          type: f.type,
+          label: f.label.trim(),
+          helpText: f.helpText?.trim() ?? '',
+          required: f.required,
+          options: f.options ?? Prisma.JsonNull,
+          visibilityRule: f.visibilityRule ?? Prisma.JsonNull,
+          position,
+        };
+        await tx.formField.upsert({
+          where: { registrationFormId_key: { registrationFormId: form.id, key: f.key } },
+          create: data,
+          update: data,
+        });
+      }
       const saved = await tx.registrationForm.findUniqueOrThrow({
         where: { id: form.id },
         include: formInclude,
@@ -142,7 +159,12 @@ export class RegistrationsService {
   }
   async publicForm(slug: string) {
     const event = await this.db.event.findFirst({
-      where: { slug, status: 'PUBLISHED', visibility: 'PUBLIC' },
+      where: {
+        slug,
+        status: 'PUBLISHED',
+        visibility: 'PUBLIC',
+        organization: { archivedAt: null },
+      },
       select: { id: true, registrationForm: { include: formInclude } },
     });
     if (!event?.registrationForm || event.registrationForm.status !== 'PUBLISHED')
@@ -211,8 +233,14 @@ export class RegistrationsService {
       : (input.locale ?? 'en');
     const guestAccessToken = accountRegistration ? undefined : randomToken();
     return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "slug" = ${slug} FOR UPDATE`;
       const event = await tx.event.findFirst({
-        where: { slug, status: 'PUBLISHED', visibility: 'PUBLIC' },
+        where: {
+          slug,
+          status: 'PUBLISHED',
+          visibility: 'PUBLIC',
+          organization: { archivedAt: null },
+        },
         include: { registrationForm: { include: formInclude } },
       });
       if (!event?.registrationForm || event.registrationForm.status !== 'PUBLISHED')
@@ -313,9 +341,34 @@ export class RegistrationsService {
         createdAt: registration.createdAt.toISOString(),
         ticketAvailable: true,
         emailNotificationQueued: Boolean(emailDelivery),
+        confirmationToken: guestAccessToken,
         registrationType: accountRegistration ? 'ACCOUNT' : 'GUEST',
       };
     });
+  }
+  async receipt(id: string, auth: AuthContext | null, token?: string) {
+    const row = await this.db.registration.findFirst({
+      where: {
+        id,
+        ...(auth
+          ? { userId: auth.user.id }
+          : {
+              userId: null,
+              ticket: {
+                guestAccessHash: tokenHash(token ?? ''),
+                guestAccessExpiresAt: { gt: new Date() },
+              },
+            }),
+      },
+      select: { id: true, status: true, userId: true, event: { select: { slug: true } } },
+    });
+    if (!row) throw new NotFoundException('Registration not found');
+    return {
+      id: row.id,
+      status: row.status,
+      registrationType: row.userId ? 'ACCOUNT' : 'GUEST',
+      eventSlug: row.event.slug,
+    };
   }
   async mine(auth: AuthContext, page: number) {
     const where = { userId: auth.user.id };

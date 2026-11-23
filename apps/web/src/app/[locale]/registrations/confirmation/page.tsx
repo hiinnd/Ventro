@@ -1,14 +1,38 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { notFound } from 'next/navigation';
+import { authApiUrl } from '../../../../lib/auth/server';
+import { authCookieHeader } from '../../../../lib/auth/routes';
 export default async function Page({
   params,
   searchParams,
 }: {
   params: Promise<{ locale: 'en' | 'ar' }>;
-  searchParams: Promise<{ id?: string; email?: string; type?: string; event?: string }>;
+  searchParams: Promise<{
+    id?: string;
+    email?: string;
+    type?: string;
+    event?: string;
+    token?: string;
+  }>;
 }) {
-  const [{ locale }, { id, email, type, event }] = await Promise.all([params, searchParams]);
+  const [{ locale }, { id, email, token }] = await Promise.all([params, searchParams]);
   const ar = locale === 'ar';
-  const guest = type === 'guest';
+  if (!id || !/^[a-f0-9-]{36}$/.test(id)) notFound();
+  const url = new URL('/api/v1/registrations/' + id + '/receipt', authApiUrl('session'));
+  if (token) url.searchParams.set('token', token);
+  const receipt = await fetch(url, {
+    headers: { Cookie: authCookieHeader((await cookies()).toString()) },
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(6000),
+  });
+  if (receipt.status === 403 || receipt.status === 404) notFound();
+  if (!receipt.ok) throw new Error('Registration temporarily unavailable');
+  const record = await receipt.json();
+  if (record.status !== 'CONFIRMED') notFound();
+  const event = record.eventSlug as string;
+  const guest = record.registrationType === 'GUEST';
   const eventSlug = event && /^[a-z0-9-]{1,120}$/.test(event) ? event : undefined;
   return (
     <main className="container py-20">

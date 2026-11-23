@@ -88,6 +88,8 @@ test('desktop native scroll advances the pinned journey and pointer tilt resets'
   await page.goto('/en');
   const stage = page.locator('.c-hero-stage');
   await expect(stage).toHaveAttribute('data-interactive', 'true');
+  // Theme initialization can briefly hide the page after the island has hydrated.
+  await expect(stage).toBeVisible();
   const box = await stage.boundingBox();
   expect(box).not.toBeNull();
   await page.mouse.move(box!.x + box!.width * 0.8, box!.y + 100);

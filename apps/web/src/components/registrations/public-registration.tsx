@@ -14,14 +14,29 @@ export function PublicRegistration({ locale, slug }: { locale: Locale; slug: str
   const [guestName, setGuestName] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
   const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   useEffect(() => {
     fetch('/api/registrations/events/' + slug + '/registration-form')
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((x) => x && setForm(registrationFormSchema.parse(x)))
-      .catch(() => {});
-  }, [slug]);
-  if (!form) return null;
+      .catch(() =>
+        setMessage(
+          locale === 'ar'
+            ? 'تعذر تحميل التسجيل. أعد تحميل الصفحة للمحاولة.'
+            : 'Unable to load registration. Reload the page to retry.',
+        ),
+      )
+      .finally(() => setLoading(false));
+  }, [slug, locale]);
+  if (!form)
+    return (
+      <section className="m-feature-card">
+        <p role={loading ? 'status' : 'alert'}>
+          {loading ? t('Loading registration…', 'جارٍ تحميل التسجيل…') : message}
+        </p>
+      </section>
+    );
   const shown = (field: (typeof form.fields)[number]) => {
     const rule = field.visibilityRule;
     return (
@@ -48,13 +63,11 @@ export function PublicRegistration({ locale, slug }: { locale: Locale; slug: str
         }),
       });
       if (!r.ok) {
-        const x = await r.json().catch(() => null);
         setMessage(
-          x?.message ??
-            t(
-              'Unable to complete registration. Check your answers or sign in.',
-              'تعذر إكمال التسجيل. راجع إجاباتك أو سجّل الدخول.',
-            ),
+          t(
+            'Unable to complete registration. Check your answers or sign in.',
+            'تعذر إكمال التسجيل. راجع إجاباتك أو سجّل الدخول.',
+          ),
         );
         return;
       }
@@ -69,7 +82,10 @@ export function PublicRegistration({ locale, slug }: { locale: Locale; slug: str
           '&type=' +
           receipt.registrationType.toLowerCase() +
           '&event=' +
-          encodeURIComponent(receipt.eventSlug),
+          encodeURIComponent(receipt.eventSlug) +
+          (receipt.confirmationToken
+            ? '&token=' + encodeURIComponent(receipt.confirmationToken)
+            : ''),
       );
     } catch {
       setMessage(

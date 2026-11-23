@@ -29,7 +29,14 @@ async function relay(request: Request, context: { params: Promise<{ path?: strin
     headers.set('X-Ventro-CSRF', '1');
   }
   try {
-    const response = await fetch(url, { method: request.method, headers, body, cache: 'no-store' });
+    const response = await fetch(url, {
+      method: request.method,
+      headers,
+      body,
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    });
     return NextResponse.json(await response.json().catch(() => ({})), {
       status: response.status,
       headers: { 'Cache-Control': 'no-store' },

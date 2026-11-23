@@ -67,6 +67,8 @@ export function organizationProxyTarget(resource: string, segments: string[], me
     return route(dashboardNoticesSchema);
   if (new RegExp('^' + uuid + '/dashboard/search$').test(path) && method === 'POST')
     return route(memberListSchema);
+  if (new RegExp('^' + uuid + '/events/check-in-options$').test(path) && method === 'GET')
+    return route(eventListSchema);
   if (new RegExp('^' + uuid + '/events$').test(path) && ['GET', 'POST'].includes(method))
     return route(method === 'GET' ? eventListSchema : eventSchema);
   if (

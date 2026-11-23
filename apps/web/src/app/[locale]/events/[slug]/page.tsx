@@ -9,13 +9,14 @@ export default async function Page({
   params: Promise<{ locale: 'en' | 'ar'; slug: string }>;
 }) {
   const { locale, slug } = await params;
-  try {
+  {
     const r = await fetch(new URL('/api/v1/events/' + slug, authApiUrl('session')), {
       cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(6000),
     });
-    if (!r.ok) return notFound();
+    if (r.status === 404) return notFound();
+    if (!r.ok) throw new Error('Event temporarily unavailable');
     return <PublicEventDetail locale={locale} event={eventSchema.parse(await r.json())} />;
-  } catch {
-    return notFound();
   }
 }

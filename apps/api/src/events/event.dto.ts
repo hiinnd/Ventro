@@ -5,9 +5,12 @@ import {
   IsEnum,
   IsInt,
   IsISO8601,
+  IsTimeZone,
+  ValidateIf,
   IsOptional,
   IsString,
   IsUrl,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -22,6 +25,7 @@ export class SpeakerDto {
   @IsOptional() @IsString() @MaxLength(2000) bio?: string;
 }
 export class EventSessionDto {
+  @IsOptional() @IsUUID('4') id?: string;
   @IsString() @MaxLength(180) title!: string;
   @IsOptional() @IsString() @MaxLength(3000) description?: string;
   @IsISO8601() startsAt!: string;
@@ -29,17 +33,17 @@ export class EventSessionDto {
   @IsOptional() @IsInt() @Min(0) speakerIndex?: number;
 }
 export class EventDraftDto {
-  @IsOptional() @IsString() @MaxLength(180) title?: string;
+  @ValidateIf((_, value) => value !== undefined) @IsString() @MaxLength(180) title?: string;
   @IsOptional() @IsString() @MaxLength(10000) description?: string;
   @IsOptional() @IsString() @MaxLength(80) category?: string;
   @IsOptional() @IsEnum(EventVisibility) visibility?: EventVisibility;
   @IsOptional() @IsEnum(EventLocationType) locationType?: EventLocationType;
   @IsOptional() @IsString() @MaxLength(300) venue?: string;
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined && value !== '')
   @IsUrl({ protocols: ['https'], require_protocol: true })
   @MaxLength(500)
   onlineUrl?: string;
-  @IsOptional() @IsString() @MaxLength(80) timezone?: string;
+  @ValidateIf((_, value) => value !== undefined) @IsTimeZone() @MaxLength(80) timezone?: string;
   @IsOptional() @IsISO8601() startsAt?: string;
   @IsOptional() @IsISO8601() endsAt?: string;
   @IsOptional() @IsInt() @Min(1) @Max(1000000) capacity?: number | null;

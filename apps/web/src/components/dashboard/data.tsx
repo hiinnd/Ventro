@@ -27,7 +27,12 @@ export async function dashboardRequest<T>(
   if (!response.ok) throw new DashboardRequestError(response.status);
   return schema.parse(response.status === 204 ? null : await response.json());
 }
-export function useDashboardData<T>(path: string | null, schema: z.ZodType<T>, body?: object) {
+export function useDashboardData<T>(
+  path: string | null,
+  schema: z.ZodType<T>,
+  body?: object,
+  allPages = false,
+) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<number>();
   const [loading, setLoading] = useState(Boolean(path));
@@ -44,7 +49,21 @@ export function useDashboardData<T>(path: string | null, schema: z.ZodType<T>, b
         signal: controller.signal,
         body: serialized ? (JSON.parse(serialized) as object) : undefined,
       })
-        .then((value) => {
+        .then(async (value) => {
+          if (allPages) {
+            const first = value as T & { items: unknown[]; total: number; pageSize: number };
+            const items = [...first.items];
+            for (let page = 2; items.length < first.total; page++) {
+              const url = new URL(path, location.origin);
+              url.searchParams.set('page', String(page));
+              const next = (await dashboardRequest(url.pathname.slice(1) + url.search, schema, {
+                signal: controller.signal,
+              })) as typeof first;
+              if (!next.items.length) break;
+              items.push(...next.items);
+            }
+            value = { ...first, items };
+          }
           if (alive) setData(value);
         })
         .catch((error) => {
@@ -57,7 +76,7 @@ export function useDashboardData<T>(path: string | null, schema: z.ZodType<T>, b
       alive = false;
       controller.abort();
     };
-  }, [path, schema, serialized, revision]);
+  }, [path, schema, serialized, revision, allPages]);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   return { data, error, loading, refresh };
 }

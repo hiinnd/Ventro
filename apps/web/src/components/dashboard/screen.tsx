@@ -40,6 +40,7 @@ export async function DashboardScreen({ params }: DashboardPageProps) {
       );
       if (response.ok) {
         const org = organizationSchema.parse(await response.json());
+        if (org.role === 'CHECK_IN_STAFF') redirect(dashboardRoute(locale, org.id, 'attendees'));
         if (hasOrganizationPermission(org.role, 'dashboard:read'))
           redirect(dashboardRoute(locale, org.id));
       } else if (response.status !== 403 && response.status !== 401)
@@ -61,7 +62,13 @@ export async function DashboardScreen({ params }: DashboardPageProps) {
   if (response.status === 401 || response.status === 403) notFound();
   if (!response.ok) throw new Error('Organization temporarily unavailable');
   const organization = organizationSchema.parse(await response.json());
-  if (!hasOrganizationPermission(organization.role, 'dashboard:read')) notFound();
+  if (organization.role === 'CHECK_IN_STAFF' && segments.length === 0)
+    redirect(dashboardRoute(locale, organization.id, 'attendees'));
+  if (
+    !hasOrganizationPermission(organization.role, 'dashboard:read') &&
+    !(parsed.data === 'attendees' && hasOrganizationPermission(organization.role, 'checkin:read'))
+  )
+    notFound();
   return (
     <OrganizerDashboard
       key={organization.id + parsed.data + locale}

@@ -652,6 +652,10 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
       .expect(200)
       .expect((response) => expect(response.body.valid).toBe(true));
     const passport = await call(participant, 'get', 'certificates/me/passport').expect(200);
+    expect(passport.body.settings).not.toHaveProperty('passportId');
+    await call(participant, 'patch', 'certificates/me/passport', passport.body.settings).expect(
+      200,
+    );
     await call(participant, 'patch', 'certificates/me/passport', {
       profileVisible: true,
       eventsVisible: true,
@@ -671,5 +675,153 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
     await call(undefined, 'get', 'certificates/verify/' + certificate!.verificationId)
       .expect(200)
       .expect((response) => expect(response.body.valid).toBe(false));
+  });
+  it('keeps response field identities when an answered form is saved and verifies scoped guest receipts', async () => {
+    const row = await event(10);
+    const guest = await call(undefined, 'post', 'events/' + row.slug + '/registrations', {
+      registrationType: 'GUEST',
+      guestName: 'Guest QA',
+      guestEmail: 'receipt-' + run + '@example.test',
+      answers,
+    }).expect(201);
+    const receiptPath = 'registrations/' + guest.body.id + '/receipt';
+    await call(undefined, 'get', receiptPath).expect(403);
+    await call(undefined, 'get', receiptPath + '?token=' + 'a'.repeat(64)).expect(404);
+    await call(undefined, 'get', receiptPath + '?token=' + guest.body.confirmationToken).expect(
+      200,
+    );
+    const formPath = 'organizations/' + organizationId + '/events/' + row.id + '/registration-form';
+    const before = await call(owner, 'get', formPath).expect(200);
+    const fields = before.body.fields.map(
+      (f: { key: string; type: string; label: string; required: boolean }) => ({
+        key: f.key,
+        type: f.type,
+        label: f.label,
+        required: f.required,
+      }),
+    );
+    const after = await call(owner, 'post', formPath, { fields }).expect(201);
+    expect(after.body.fields.map((f: { id: string }) => f.id)).toEqual(
+      before.body.fields.map((f: { id: string }) => f.id),
+    );
+    expect(await db.registrationAnswer.count({ where: { registrationId: guest.body.id } })).toBe(2);
+    await call(owner, 'post', formPath, { fields: [] }).expect(400);
+  });
+
+  it('preserves session attendance during agenda edits and refuses referenced deletion', async () => {
+    const row = await event(10);
+    const participant = await person();
+    const registration = await call(participant, 'post', 'events/' + row.slug + '/registrations', {
+      answers,
+    }).expect(201);
+    const ticket = await db.ticket.findUniqueOrThrow({
+      where: { registrationId: registration.body.id },
+    });
+    const session = await db.eventSession.create({
+      data: { eventId: row.id, title: 'Original', startsAt: row.startsAt!, endsAt: row.endsAt! },
+    });
+    await db.sessionAttendance.create({
+      data: { ticketId: ticket.id, sessionId: session.id, checkedInById: owner.id },
+    });
+    await db.event.update({ where: { id: row.id }, data: { status: 'DRAFT' } });
+    const base = 'organizations/' + organizationId + '/events/' + row.id;
+    await call(owner, 'patch', base, {
+      sessions: [
+        {
+          id: session.id,
+          title: 'Updated',
+          startsAt: session.startsAt.toISOString(),
+          endsAt: session.endsAt.toISOString(),
+        },
+      ],
+    }).expect(200);
+    expect(
+      await db.sessionAttendance.count({ where: { ticketId: ticket.id, sessionId: session.id } }),
+    ).toBe(1);
+    await call(owner, 'patch', base, { onlineUrl: 'https://example.test/online' }).expect(200);
+    await call(owner, 'patch', base, { onlineUrl: '' }).expect(200);
+    expect((await db.event.findUniqueOrThrow({ where: { id: row.id } })).onlineUrl).toBe('');
+    await call(owner, 'patch', base, { sessions: [] }).expect(409);
+  });
+  it('provides check-in event selection to staff without granting event management', async () => {
+    const staff = await person();
+    await db.organizationMember.create({
+      data: { organizationId, userId: staff.id, role: 'CHECK_IN_STAFF' },
+    });
+    await call(staff, 'get', 'organizations/' + organizationId + '/events/check-in-options').expect(
+      200,
+    );
+    await call(staff, 'get', 'organizations/' + organizationId + '/events').expect(403);
+    await call(staff, 'post', 'organizations/' + organizationId + '/events', {}).expect(403);
+    await call(staff, 'get', 'organizations/' + randomUUID() + '/events/check-in-options').expect(
+      403,
+    );
+  });
+  it('rejects scans and republication after event cancellation', async () => {
+    const row = await event(10);
+    const participant = await person();
+    const receipt = await call(participant, 'post', 'events/' + row.slug + '/registrations', {
+      answers,
+    }).expect(201);
+    const ticket = await db.ticket.findUniqueOrThrow({
+      where: { registrationId: receipt.body.id },
+    });
+    const base = 'organizations/' + organizationId + '/events/' + row.id;
+    await call(owner, 'post', base + '/cancel', {}).expect(200);
+    await call(owner, 'post', base + '/check-in/scan', { credential: ticket.credential }).expect(
+      409,
+    );
+    await call(owner, 'post', base + '/publish', {}).expect(409);
+    expect(await db.checkIn.count({ where: { ticketId: ticket.id } })).toBe(0);
+  });
+  it('cannot overwrite a revocation committed during PDF rendering', async () => {
+    const row = await event(10);
+    const participant = await person();
+    const registration = await call(participant, 'post', 'events/' + row.slug + '/registrations', {
+      answers,
+    }).expect(201);
+    const template = await db.certificateTemplate.create({
+      data: { organizationId, eventId: row.id, name: 'Race fixture' },
+    });
+    const certificate = await db.certificate.create({
+      data: {
+        organizationId,
+        eventId: row.id,
+        registrationId: registration.body.id,
+        templateId: template.id,
+        recipientName: 'Race participant',
+        eventTitle: row.title,
+      },
+    });
+    const { CertificatesService } = compiled('../dist/certificates/certificates.service.js');
+    const service = new CertificatesService(
+      db,
+      {} as never,
+      {} as never,
+      {} as never,
+    ) as unknown as { pdf: () => Promise<Buffer>; generatePdf: (id: string) => Promise<void> };
+    service.pdf = async () => {
+      await db.certificate.update({
+        where: { id: certificate.id },
+        data: { status: 'REVOKED', revokedAt: new Date() },
+      });
+      return Buffer.from('rendered fixture');
+    };
+    await service.generatePdf(certificate.id);
+    expect((await db.certificate.findUniqueOrThrow({ where: { id: certificate.id } })).status).toBe(
+      'REVOKED',
+    );
+    await call(undefined, 'get', 'certificates/verify/' + certificate.verificationId)
+      .expect(200)
+      .expect((response) => expect(response.body.valid).toBe(false));
+    // Old inconsistent rows must also remain invalid without rewriting existing data.
+    await db.certificate.update({
+      where: { id: certificate.id },
+      data: { status: 'GENERATED', pdfData: Uint8Array.from(Buffer.from('legacy artifact')) },
+    });
+    await call(participant, 'get', 'certificates/' + certificate.id + '/download').expect(404);
+    await call(participant, 'get', 'certificates/me/passport')
+      .expect(200)
+      .expect((response) => expect(response.body.certificates).toHaveLength(0));
   });
 });

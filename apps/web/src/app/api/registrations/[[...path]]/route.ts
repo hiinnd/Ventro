@@ -33,7 +33,14 @@ async function relay(request: Request, context: { params: Promise<{ path?: strin
     headers.set('X-Ventro-CSRF', '1');
   }
   try {
-    const r = await fetch(url, { method: request.method, headers, body, cache: 'no-store' });
+    const r = await fetch(url, {
+      method: request.method,
+      headers,
+      body,
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    });
     if (r.headers.get('content-type')?.includes('application/pdf'))
       return new NextResponse(await r.arrayBuffer(), {
         status: r.status,
