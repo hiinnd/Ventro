@@ -7,6 +7,7 @@
 @import '@fontsource/ibm-plex-sans-arabic/arabic-700.css';
 @import '@ventro/ui/tokens.css';
 @import './marketing.css';
+@import './cinematic.css';
 @import './auth.css';
 @import './workspace.css';
 @import './dashboard.css';

@@ -70,7 +70,7 @@ export function CtaSection({ locale }: { locale: Locale }) {
             </div>
             <div className="m-actions">
               <Button asChild className="m-light-button" size="lg">
-                <Link href={route(locale, 'contact') + '?intent=organize'}>
+                <Link href={'/' + locale + '/dashboard'}>
                   {text(locale, 'Create Your Event', 'أنشئ فعاليتك')}
                   <span aria-hidden>↗</span>
                 </Link>
@@ -78,8 +78,8 @@ export function CtaSection({ locale }: { locale: Locale }) {
               <p className="basis-full text-xs">
                 {text(
                   locale,
-                  'Creation opens at launch. This prepares an early-access inquiry.',
-                  'يفتح إنشاء الفعاليات عند الإطلاق. هذا الإجراء يجهّز استفسار وصول مبكر.',
+                  'Open your organizer workspace. Sign in to continue.',
+                  'افتح مساحة المنظّم. سجّل الدخول للمتابعة.',
                 )}
               </p>
             </div>

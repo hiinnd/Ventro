@@ -12,3 +12,15 @@ The Unsplash license permits commercial use and modification without mandatory a
 `scripts/fetch-marketing-assets.mjs` is the reproducible acquisition/processing script. `public/media/manifest.json` records the exact source URLs, photo pages, authors, licensing URL, dimensions, blur placeholders, and SHA-256 hashes. The checked-in WebP files run locally without runtime third-party image requests. `next/image` serves responsive optimized variants. No AI-generated event photography is used.
 
 Plus Jakarta Sans, Inter, and IBM Plex Sans Arabic are bundled locally through their Fontsource packages under the SIL Open Font License 1.1. Their unmodified copyright/license notices are retained in [Plus Jakarta Sans](licenses/plus-jakarta-sans-OFL.txt), [Inter](licenses/inter-OFL.txt), and [IBM Plex Sans Arabic](licenses/ibm-plex-sans-arabic-OFL.txt). The VENTRO abstract V, wordmark outlines, icon geometry, SVG exports, and Open Graph composition are original project assets. Making these files available is not a statement about trademark registration.
+
+## Cinematic gallery additions — 2026-11-23
+
+The gallery adds these locally served illustrative images under the [Unsplash License](https://unsplash.com/license). They do not depict VENTRO clients, events, or endorsements. Photo pages and photographer metadata were checked during acquisition.
+
+| Local asset       | Photographer / original page                                                                 | Treatment                                          |
+| ----------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `conference.webp` | [Evangeline Shaw — conference](https://unsplash.com/photos/people-in-conference-nwLTVwb7DbU) | Resized to 1400px, WebP quality 78; 99,572 bytes.  |
+| `workshop.webp`   | [Headway — collaborative workshop](https://unsplash.com/photos/5QgIuuBxKwM)                  | Resized to 1400px, WebP quality 78; 57,080 bytes.  |
+| `networking.webp` | [Antenna — people gathering](https://unsplash.com/photos/cw-cj_nFa14)                        | Resized to 1400px, WebP quality 78; 111,928 bytes. |
+
+`node scripts/fetch-cinematic-assets.mjs` downloads these images and appends their dimensions, hashes, source URLs, and blur placeholders to the existing media manifest. Existing photographs remain intact. No image download is required at runtime. Gallery categories are illustrative; the images are not evidence of specific universities, training programs, or VENTRO-operated events.

@@ -1,10 +1,14 @@
-import Image from 'next/image';
 import Link from 'next/link';
 import type { Locale } from '@ventro/types';
 import { Button } from '@ventro/ui';
 import { featureItems } from '../../lib/marketing/content';
 import { route, text } from '../../lib/marketing/site';
-import { HeroAtmosphere, Reveal } from './motion';
+import { Reveal } from './motion';
+import { CinematicHero } from './cinematic-hero';
+import { DeferredStory } from './deferred-story';
+import { StoryPoster } from './story-poster';
+import { DeferredExplorer } from './deferred-explorer';
+import { ImmersiveGallery } from './immersive-gallery';
 import {
   FeatureShowcase,
   LifecyclePreview,
@@ -25,92 +29,12 @@ export function MarketingHome({ locale }: { locale: Locale }) {
   const t = (en: string, ar: string) => text(locale, en, ar);
   return (
     <>
-      <section className="m-hero">
-        <HeroAtmosphere />
-        <div className="m-container">
-          <div className="m-hero-layout">
-            <div className="m-hero-copy">
-              <span className="m-eyebrow">
-                {t('For the people who bring us together', 'لمن يجمعوننا')}
-              </span>
-              <h1>
-                <span className="block">{t('Every Event.', 'لكل فعالية.')}</span>{' '}
-                <span className="m-title-accent">
-                  {t('Beyond the Moment.', 'أثر يتجاوز اللحظة.')}
-                </span>
-              </h1>
-              <p className="m-lead">
-                {t(
-                  'Some moments deserve more than a date on the calendar. We’re building VENTRO to connect the planning, the people, and everything an event makes possible.',
-                  'بعض اللحظات تستحق أكثر من موعد على التقويم. نبني VENTRO لنجمع التخطيط والناس وكل ما تفتحه الفعالية من إمكانات.',
-                )}
-              </p>
-              <div className="m-actions">
-                <Button asChild size="lg">
-                  <Link href={route(locale, 'contact') + '?intent=organize'}>
-                    {t('Create Your Event', 'أنشئ فعاليتك')}
-                    <span aria-hidden>↗</span>
-                  </Link>
-                </Button>
-                <Button asChild size="lg" variant="outline">
-                  <Link href={route(locale, 'solutions') + '#event-preview'}>
-                    {t('Explore Events', 'استكشف الفعاليات')}
-                    <span aria-hidden>↗</span>
-                  </Link>
-                </Button>
-              </div>
-              <p className="m-caption m-hero-note">
-                {t(
-                  'Public product preview. Event creation and discovery open in a later phase; these links explore early access and concepts.',
-                  'معاينة عامة للمنتج. سيُتاح إنشاء الفعاليات واكتشافها في مرحلة لاحقة؛ تستكشف هذه الروابط الوصول المبكر والتصوّرات.',
-                )}
-              </p>
-            </div>
-            <div className="m-hero-photo">
-              <Image
-                src="/media/gathering.webp"
-                alt={t(
-                  'Confetti and light above a shared event moment',
-                  'قصاصات احتفال وأضواء فوق لحظة مشتركة في فعالية',
-                )}
-                fill
-                loading="eager"
-                fetchPriority="high"
-                sizes="(max-width: 900px) 100vw, 45vw"
-                quality={75}
-                style={{ objectFit: 'cover', objectPosition: '55% 30%' }}
-              />
-              <span className="m-hero-photo-chip">
-                <span className="m-status-dot" aria-hidden />
-                {t('CONNECTION / EXPERIENCE / POSSIBILITY', 'تواصل / تجربة / إمكانات')}
-              </span>
-              <div className="m-photo-label">
-                <p>
-                  {t(
-                    'The moment matters. So does everything around it.',
-                    'اللحظة مهمة، وكذلك كل ما يحيط بها.',
-                  )}
-                </p>
-                <span>
-                  {t(
-                    'Illustrative event photography · Not a VENTRO event',
-                    'صورة فعالية توضيحية · ليست فعالية لـ VENTRO',
-                  )}
-                </span>
-              </div>
-            </div>
-          </div>
-          <div className="m-audiences">
-            <p>{t('A product vision for', 'رؤية منتج من أجل')}</p>
-            <ul aria-label={t('Intended event communities', 'مجتمعات الفعاليات المستهدفة')}>
-              <li>{t('Conferences', 'المؤتمرات')}</li>
-              <li>{t('Communities', 'المجتمعات')}</li>
-              <li>{t('Campus', 'الجامعات')}</li>
-              <li>{t('Teams', 'فرق العمل')}</li>
-            </ul>
-          </div>
-        </div>
-      </section>
+      <CinematicHero locale={locale} />
+      <DeferredStory locale={locale}>
+        <StoryPoster locale={locale} />
+      </DeferredStory>
+      <ImmersiveGallery locale={locale} />
+      <DeferredExplorer locale={locale} />
 
       <section id="product-preview" className="m-section">
         <div className="m-container">

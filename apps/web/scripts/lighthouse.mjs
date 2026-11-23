@@ -5,7 +5,7 @@ import lighthouse from 'lighthouse';
 import { launch } from 'chrome-launcher';
 
 const origin = process.env.LIGHTHOUSE_URL ?? 'http://127.0.0.1:3000';
-const output = resolve('../../.local/lighthouse');
+const output = resolve(process.env.LIGHTHOUSE_OUTPUT_DIR ?? '../../.local/lighthouse');
 await mkdir(output, { recursive: true });
 const installedChrome = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const chrome = await launch({

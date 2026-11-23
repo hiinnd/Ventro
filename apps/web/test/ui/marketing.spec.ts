@@ -171,10 +171,7 @@ test('previews respond to keyboard input, event filters and dialogs work, and CT
   await expect(page.getByRole('tabpanel', { name: 'Continue' })).toContainText('Event Passport');
   await preview.screenshot({ path: resolve(screenshots, 'marketing-product-preview.png') });
   await page.locator('.m-hero').getByRole('link', { name: 'Create Your Event' }).click();
-  await expect(page).toHaveURL(/\/en\/contact\?intent=organize/);
-  await expect(page.getByRole('combobox', { name: 'What brings you here?' })).toHaveText(
-    'Organizing an event',
-  );
+  await expect(page).toHaveURL(/\/en\/login\?next=%2Fen%2Fdashboard/);
   await page.goto('/en/solutions#event-preview');
   await expect(page.locator('.m-event-card')).toHaveCount(3);
   await page.getByRole('button', { name: 'Community', exact: true }).click();
@@ -272,10 +269,8 @@ test('reduced motion keeps the full experience visible and removes decorative mo
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe(
     'auto',
   );
-  await expect(page.locator('.m-orbit-one')).toHaveCSS(
-    'transform',
-    /none|matrix\(1, 0, 0, 1, 0, 0\)/,
-  );
+  await expect(page.locator('.c-floating-ticket')).toHaveCSS('transform', 'none');
+  await expect(page.locator('.c-story-sticky')).toHaveCSS('position', 'static');
   await page.getByTestId('product-preview').getByRole('tab').nth(2).click();
   await expect(page.getByTestId('product-preview').getByRole('tabpanel')).toBeVisible();
   await page.screenshot({ path: resolve(screenshots, 'marketing-ar-reduced-motion.png') });

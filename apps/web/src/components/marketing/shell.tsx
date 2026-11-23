@@ -233,6 +233,18 @@ export function MarketingShell({
               <a href="https://unsplash.com/@chuttersnap" target="_blank" rel="noreferrer">
                 CHUTTERSNAP
               </a>{' '}
+              /{' '}
+              <a href="https://unsplash.com/@evangelineshaw" target="_blank" rel="noreferrer">
+                Evangeline Shaw
+              </a>{' '}
+              /{' '}
+              <a href="https://unsplash.com/@headwayio" target="_blank" rel="noreferrer">
+                Headway
+              </a>{' '}
+              /{' '}
+              <a href="https://unsplash.com/@antenna" target="_blank" rel="noreferrer">
+                Antenna
+              </a>{' '}
               / Unsplash
             </span>
           </div>
