@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../database/prisma.service';
 import { Prisma, type Session, type User } from '../generated/prisma/client';
@@ -149,6 +154,32 @@ export class AuthService {
       throw new UnauthorizedException('Sign in to continue');
     return { session, user: session.user };
   }
+  // Acquire the actor lock before tenant/event locks. Revocation, renewal and
+  // protected work then share one ordering and cannot reuse a stale guard result.
+  async requireSession(
+    tx: Prisma.TransactionClient,
+    auth: AuthContext,
+    verified = false,
+  ): Promise<AuthContext> {
+    await this.lockUser(tx, auth.user.id);
+    const now = new Date();
+    const session = await tx.session.findFirst({
+      where: {
+        id: auth.session.id,
+        userId: auth.user.id,
+        tokenHash: auth.session.tokenHash,
+        credentialVersion: auth.session.credentialVersion,
+        expiresAt: { gt: now },
+        absoluteExpiresAt: { gt: now },
+        user: { status: 'ACTIVE', credentialVersion: auth.session.credentialVersion },
+      },
+      include: { user: true },
+    });
+    if (!session) throw new UnauthorizedException('Sign in to continue');
+    if (verified && !session.user.emailVerifiedAt)
+      throw new ForbiddenException('Verify your email to continue');
+    return { session, user: session.user };
+  }
   async renew(auth: AuthContext, context: AuditContext) {
     const token = randomToken();
     const result = await this.db.$transaction(async (tx) => {
@@ -195,8 +226,7 @@ export class AuthService {
   }
   async resendVerification(auth: AuthContext, context: AuditContext) {
     await this.db.$transaction(async (tx) => {
-      await this.lockUser(tx, auth.user.id);
-      const user = await tx.user.findUniqueOrThrow({ where: { id: auth.user.id } });
+      const { user } = await this.requireSession(tx, auth);
       if (
         user.emailVerifiedAt ||
         user.status !== 'ACTIVE' ||

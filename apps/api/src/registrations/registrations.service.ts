@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { AuthContext } from '../auth/auth.service';
+import { AuthService, type AuthContext } from '../auth/auth.service';
 import { AuditService, type AuditContext } from '../auth/audit.service';
 import { normalizeEmail, randomToken, tokenHash } from '../auth/crypto';
 import { EmailService } from '../auth/email.service';
@@ -40,6 +40,7 @@ const formError = (message: string) => new BadRequestException(message);
 export class RegistrationsService {
   constructor(
     private readonly db: PrismaService,
+    private readonly auth: AuthService,
     private readonly orgs: OrganizationService,
     private readonly audit: AuditService,
     private readonly emails: EmailService,
@@ -233,6 +234,7 @@ export class RegistrationsService {
       : (input.locale ?? 'en');
     const guestAccessToken = accountRegistration ? undefined : randomToken();
     return this.db.$transaction(async (tx) => {
+      if (accountRegistration) await this.auth.requireSession(tx, auth!, true);
       await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "slug" = ${slug} FOR UPDATE`;
       const event = await tx.event.findFirst({
         where: {
@@ -347,52 +349,59 @@ export class RegistrationsService {
     });
   }
   async receipt(id: string, auth: AuthContext | null, token?: string) {
-    const row = await this.db.registration.findFirst({
-      where: {
-        id,
-        ...(auth
-          ? { userId: auth.user.id }
-          : {
-              userId: null,
-              ticket: {
-                guestAccessHash: tokenHash(token ?? ''),
-                guestAccessExpiresAt: { gt: new Date() },
-              },
-            }),
-      },
-      select: { id: true, status: true, userId: true, event: { select: { slug: true } } },
-    });
-    if (!row) throw new NotFoundException('Registration not found');
-    return {
-      id: row.id,
-      status: row.status,
-      registrationType: row.userId ? 'ACCOUNT' : 'GUEST',
-      eventSlug: row.event.slug,
+    const read = async (tx: Prisma.TransactionClient) => {
+      const row = await tx.registration.findFirst({
+        where: {
+          id,
+          ...(auth
+            ? { userId: auth.user.id }
+            : {
+                userId: null,
+                ticket: {
+                  guestAccessHash: tokenHash(token ?? ''),
+                  guestAccessExpiresAt: { gt: new Date() },
+                },
+              }),
+        },
+        select: { id: true, status: true, userId: true, event: { select: { slug: true } } },
+      });
+      if (!row) throw new NotFoundException('Registration not found');
+      return {
+        id: row.id,
+        status: row.status,
+        registrationType: row.userId ? 'ACCOUNT' : 'GUEST',
+        eventSlug: row.event.slug,
+      };
     };
+    return auth ? this.orgs.withVerifiedActor(auth, read) : read(this.db);
   }
   async mine(auth: AuthContext, page: number) {
-    const where = { userId: auth.user.id };
-    const [rows, total] = await Promise.all([
-      this.db.registration.findMany({
-        where,
-        include: { event: { select: { title: true, slug: true, startsAt: true, timezone: true } } },
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * 25,
-        take: 25,
-      }),
-      this.db.registration.count({ where }),
-    ]);
-    return {
-      items: rows.map((r) => ({
-        id: r.id,
-        status: r.status,
-        createdAt: r.createdAt.toISOString(),
-        event: { ...r.event, startsAt: r.event.startsAt?.toISOString() ?? null },
-      })),
-      total,
-      page,
-      pageSize: 25,
-    };
+    return this.orgs.withVerifiedActor(auth, async (tx) => {
+      const where = { userId: auth.user.id };
+      const [rows, total] = await Promise.all([
+        tx.registration.findMany({
+          where,
+          include: {
+            event: { select: { title: true, slug: true, startsAt: true, timezone: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          skip: (page - 1) * 25,
+          take: 25,
+        }),
+        tx.registration.count({ where }),
+      ]);
+      return {
+        items: rows.map((r) => ({
+          id: r.id,
+          status: r.status,
+          createdAt: r.createdAt.toISOString(),
+          event: { ...r.event, startsAt: r.event.startsAt?.toISOString() ?? null },
+        })),
+        total,
+        page,
+        pageSize: 25,
+      };
+    });
   }
   async organizerList(auth: AuthContext, org: string, eventId: string, q: RegistrationListQuery) {
     return this.orgs.withTenant(auth, org, 'events:read', async (tx) => {

@@ -206,8 +206,16 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
   }, 120_000);
   afterAll(async () => {
     if (api?.exitCode === null) {
-      api.send?.('stop');
-      await new Promise<void>((done) => api!.once('exit', () => done()));
+      await new Promise<void>((done) => {
+        const child = api!;
+        const timeout = setTimeout(() => child.kill(), 15000);
+        child.once('exit', () => {
+          clearTimeout(timeout);
+          done();
+        });
+        if (child.connected) child.send('stop');
+        else child.kill();
+      });
     }
     await db?.onModuleDestroy();
     await administrative?.query('DROP DATABASE IF EXISTS "' + databaseName + '" WITH (FORCE)');
@@ -541,6 +549,53 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
     await call(second, 'post', 'engagement/questions/' + question.body.id + '/upvote').expect(409);
     await call(owner, 'post', 'engagement/questions/' + question.body.id + '/answer').expect(200);
   });
+  it('restricts engagement management to live organizer roles and isolates other tenants', async () => {
+    const row = await event(10);
+    const manager = await person();
+    const staff = await person();
+    const participant = await person();
+    const foreign = await person();
+    for (const [actor, role] of [
+      [manager, 'EVENT_MANAGER'],
+      [staff, 'CHECK_IN_STAFF'],
+      [participant, 'PARTICIPANT'],
+    ] as const) {
+      await db.organizationMember.create({ data: { organizationId, userId: actor.id, role } });
+    }
+    const other = await db.organization.create({
+      data: {
+        name: 'Other event organization',
+        slug: 'engagement-other-' + run,
+        members: { create: { userId: foreign.id, role: 'OWNER' } },
+      },
+    });
+    const poll = await call(manager, 'post', 'engagement/events/' + row.id + '/polls', {
+      question: 'Manager poll',
+      options: ['A', 'B'],
+      multiple: false,
+    }).expect(201);
+    await call(manager, 'post', 'engagement/polls/' + poll.body.id + '/launch').expect(200);
+    const question = await call(participant, 'post', 'engagement/events/' + row.id + '/questions', {
+      content: 'Participant question',
+    }).expect(201);
+    for (const actor of [staff, participant, foreign]) {
+      await call(actor, 'get', 'engagement/events/' + row.id + '/polls').expect(404);
+      await call(actor, 'post', 'engagement/events/' + row.id + '/polls', {
+        question: 'Forbidden poll',
+        options: ['A', 'B'],
+        multiple: false,
+      }).expect(404);
+      await call(actor, 'post', 'engagement/polls/' + poll.body.id + '/close').expect(404);
+      await call(actor, 'post', 'engagement/questions/' + question.body.id + '/answer').expect(404);
+    }
+    await call(owner, 'patch', 'organizations/' + organizationId + '/members/' + manager.id, {
+      role: 'PARTICIPANT',
+    }).expect(200);
+    await call(manager, 'post', 'engagement/polls/' + poll.body.id + '/close').expect(404);
+    await call(owner, 'post', 'engagement/polls/' + poll.body.id + '/close').expect(200);
+    expect(await db.poll.count({ where: { eventId: row.id } })).toBe(1);
+    expect(await db.poll.count({ where: { event: { organizationId: other.id } } })).toBe(0);
+  });
   it('broadcasts live results to authorized clients and rejects unauthorized event rooms', async () => {
     const row = await event(10);
     const first = await person();
@@ -592,6 +647,26 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
         denied.connect();
       });
       expect(rejected).toBe(true);
+      // A joined room must stop delivering immediately after logout, even when
+      // the client keeps its original socket open.
+      const leaked: unknown[] = [];
+      clientB.on('questions:update', (payload) => leaked.push(payload));
+      const disconnected = new Promise<void>((done, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error('Revoked socket was not disconnected')),
+          5000,
+        );
+        clientB.once('disconnect', () => {
+          clearTimeout(timer);
+          done();
+        });
+      });
+      await call(second, 'post', 'auth/logout').expect(204);
+      await call(owner, 'post', 'engagement/events/' + row.id + '/questions', {
+        content: 'Only current sessions receive this',
+      }).expect(201);
+      await disconnected;
+      expect(leaked).toEqual([]);
     } finally {
       clientA.disconnect();
       clientB.disconnect();

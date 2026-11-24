@@ -450,11 +450,11 @@ describe('organization isolation and RBAC with isolated PostgreSQL, real Redis a
     ])
       await call(owner, 'post', 'organizations/' + orgId + '/dashboard/search', body).expect(400);
   });
-  it('switcher options include only organizer memberships and ownership in another tenant grants no dashboard privilege', async () => {
+  it('switcher includes check-in workspaces without granting organizer privileges in another tenant', async () => {
     const actor = people.CHECK_IN_STAFF!;
     const owned = await createOrg(actor, 'Staff member separate owned organization');
     const options = await call(actor, 'get', 'organizations/dashboard-options').expect(200);
-    expect(options.body.items.map((row: { id: string }) => row.id)).toEqual([owned.id]);
+    expect(options.body.items.map((row: { id: string }) => row.id)).toEqual([orgId, owned.id]);
     await call(actor, 'get', 'organizations/' + owned.id + '/dashboard/overview').expect(200);
     await call(actor, 'get', 'organizations/' + orgId + '/dashboard/overview').expect(403);
     expect(

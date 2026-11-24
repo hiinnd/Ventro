@@ -34,7 +34,7 @@ export class DashboardService {
     return this.organizations.withVerifiedActor(auth, async (tx) => {
       const where: Prisma.OrganizationMemberWhereInput = {
         userId: auth.user.id,
-        role: { in: ['OWNER', 'EVENT_MANAGER'] },
+        role: { in: ['OWNER', 'EVENT_MANAGER', 'CHECK_IN_STAFF'] },
         organization: { archivedAt: null },
       };
       const [rows, total] = await Promise.all([

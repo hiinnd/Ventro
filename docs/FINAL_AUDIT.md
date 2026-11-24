@@ -481,3 +481,40 @@ The initial `apps/web/test/ui/cinematic.spec.ts` change is excluded: it predates
 - Certificate dispatch/recovery, complete moderation/HTTP question broadcasts, private participant access, guest recovery/abuse controls, full schema/rule validation and outstanding security/performance/operations findings remain release gates. The Phase 1 audit is not fully closed by this integration repair set.
 - Mobile performance, managed TLS/provider acceptance, PDF Arabic layout, real camera/device/offline review, production cookie/ingress/replica behavior, load/restore/monitoring and legal/privacy acceptance remain unverified.
 - No deployment, production data operation, external delivery or automatic move to a subsequent phase was performed.
+
+## Phase 3 — authentication, organizations and RBAC (2026-11-24)
+
+Baseline: `e0bb975313475446826a700a3eb2d719850bc64d`. This addendum updates the historical authentication/organization classifications above only within the tested local scope. The public-launch verdict remains **NOT READY**.
+
+### Repairs and evidence
+
+- **F31:** live engagement now uses the common verified-actor transaction, locks the addressed organization, checks its current non-archived state and current role, and performs poll/Q&A writes plus audit writes in that transaction. Read/manage permissions follow the existing shared role constants. Participant room access remains explicit: a published event plus organization membership or confirmed account registration. See `apps/api/src/engagement/engagement.service.ts`, its module/controller/gateway, and the concurrency/role regressions in `apps/api/test/auth.integration.ts` and `registrations.integration.ts`.
+- **Additional session boundary hardening:** `AuthService.requireSession` centralizes the existing actor lock and database-backed session/version/status/verification check. Organization operations reuse it. Account registration, receipts, ticket and registration lists/downloads reject stale contexts after logout, renewal, expiry, disablement or credential changes. Verification resend also checks that its session still exists and has not rotated before changing tokens or queuing email.
+- **Organization switching:** `DashboardService.options` includes Check-in Staff memberships; the existing picker sends them to Attendees. Participant memberships do not acquire organizer tools. The only frontend application file changed is `apps/web/src/components/dashboard/controls.tsx`, with role-aware routing and corrected English/Arabic role descriptions. CSS, images, markup structure, themes and authentication page components are unchanged.
+- **Regression infrastructure:** authentication setup waits for actual dependency readiness rather than treating a listening HTTP port as ready. Registration-suite child cleanup follows the existing bounded organization-suite pattern. Forced termination is limited to an owned isolated test child and does not establish production graceful-shutdown readiness.
+
+### Verification record
+
+The final API integration rerun passed **53/53 tests in four files**, exit code 0, with no unhandled errors (`.local/phase3/integration-recheck.log` and `.exit`). This verifies F31's tested local authorization and concurrent-revocation boundary, the stale-session protections, exact roles, switching API policy and existing registration/ticket/certificate flows in that suite. Production-scale concurrency remains unverified.
+
+The final `pnpm check` also passed with explicitly captured **exit code 0** (`.local/phase3/check-final.log` and `.exit`): brand assets, formatting, ESLint, all workspace type checks, **29 API and 18 web unit tests**, and API/Next.js production builds.
+
+Final browser acceptance passed **17/17**, exit code 0 (`.local/phase3/browser.log` and `.exit`): authentication (7), organizations (4), new staff-switching/expired-session cases (2), and existing integration-boundary regressions (4). This includes actual English/Arabic signup, verification, recovery, session actions, invitations/role changes/removal, limited Platform Admin directory, light/dark and responsive/accessibility checks, plus guest registration/ticket/check-in and builder/export/Passport persistence. The dedicated browser fixture database was removed; existing project records were preserved.
+
+| Phase 3 feature group                                                 | Current status                  | Evidence                                                                                                                                                                          |
+| --------------------------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authentication, verification, password recovery and session lifecycle | VERIFIED within local scope     | `apps/api/test/auth.integration.ts`, `auth-security.test.ts`, `apps/web/test/ui/auth.spec.ts`; real DB/Redis/SMTP/browser checks. Production HTTPS cookie acceptance is separate. |
+| Organization creation, memberships, invitations, roles and switching  | VERIFIED within local scope     | `apps/api/test/organizations.integration.ts`, `apps/web/test/ui/organizations.spec.ts`, new `auth-rbac.spec.ts`.                                                                  |
+| Tenant isolation and protected-operation/session revocation           | VERIFIED for covered operations | Passing direct/HTTP/Socket.IO role tests, blocked-request role revocation, stale context matrix and expired-session browser cases. F31's tested boundary is closed.               |
+| Production TLS/ingress/provider/operator acceptance                   | BLOCKED                         | Deployment and provider/operator acceptance evidence is unavailable; no deployment was performed.                                                                                 |
+| Production contention, load and failover                              | IMPLEMENTED BUT NOT VERIFIED    | Earlier local query/Redis timeouts remain an operational concern; successful functional reruns do not establish capacity.                                                         |
+
+Earlier runs are not counted as aggregate passes. The first had 51 passing tests, a startup Redis 503 and a teardown timeout; another had query timeouts, Redis-related 503 responses and a secondary unhandled concurrency-test assertion. Readiness, bounded cleanup and test promise settlement/lock observation were corrected. Intermittent local dependency latency remains an operational limitation; application timeout and rate-limit defaults were not relaxed. Native process exit codes are captured explicitly to distinguish PowerShell stderr handling from a real command failure.
+
+### Production blockers and next steps
+
+1. Local Phase 3 acceptance has passed. Validate dependency contention/availability, production session/cookie/ingress behavior and multi-instance operation before public launch. No subsequent phase was started automatically.
+2. Retain F41/S02 and the other unresolved security/operations gates: trusted ingress/client-IP limits, staged secret rotation, deployed HTTPS/cookies/headers, managed SMTP/domain acceptance, recovery/monitoring/restore/load and a production Platform Admin operator procedure.
+3. Keep unrelated product gaps open, including private participant access, incomplete moderation behavior, certificate-job dispatch/recovery and unfinished billing/analytics/notification capabilities. This phase does not implement these features or replace them with mock data.
+
+The exact changed files, retained role matrix, verification commands and remaining limits are documented in [PHASE3_AUTH_RBAC.md](PHASE3_AUTH_RBAC.md), with updates to [AUTHENTICATION.md](AUTHENTICATION.md) and [ORGANIZATIONS.md](ORGANIZATIONS.md). No dependencies, schema, migrations, production configuration or existing project records were changed.

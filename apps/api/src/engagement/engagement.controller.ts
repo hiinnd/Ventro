@@ -106,9 +106,7 @@ export class EngagementController {
     @Req() r: AuthRequest,
     @Param('eventId', uuid) eventId: string,
   ) {
-    return this.engagement
-      .room(authenticated(r), eventId)
-      .then(() => this.engagement.questions(eventId));
+    return this.engagement.questions(authenticated(r), eventId);
   }
   @Post('events/:eventId/questions') @HttpCode(201) @AuthRate('profile') async ask(
     @Req() r: AuthRequest,
@@ -121,7 +119,7 @@ export class EngagementController {
       body.content,
       auditContext(r),
     );
-    this.gateway.emitQuestions(eventId, await this.engagement.questions(eventId));
+    this.gateway.emitQuestions(eventId, await this.engagement.questions(authenticated(r), eventId));
     return question;
   }
   @Post('questions/:questionId/upvote') @HttpCode(200) @AuthRate('profile') upvote(

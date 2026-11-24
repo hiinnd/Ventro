@@ -121,7 +121,7 @@ export class EngagementGateway {
       await this.broadcast(
         body.eventId,
         'questions:update',
-        await this.engagement.questions(body.eventId),
+        await this.engagement.questions(await this.context(client), body.eventId),
       );
     } catch {
       client.emit('action:error', { message: 'Question could not be submitted' });

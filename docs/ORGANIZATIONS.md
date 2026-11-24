@@ -1,6 +1,6 @@
 # Organizations and authorization
 
-Phase 5 adds organization profiles, private logos, teams, invitations, session-scoped switching, and RBAC. Event creation, event staffing assignments, registration, attendance and ticketing remain separate phases. A Check-in Staff role here does not expose a check-in operation.
+Organization management provides profiles, private logos, teams, invitations, session-scoped switching, and RBAC. The existing event and ticketing modules also expose check-in operations for Check-in Staff, guarded by the shared permission model. The Phase 3 review below updates the earlier organization-only verification scope.
 
 ## Permission policy
 
@@ -71,3 +71,11 @@ Creation/profile/logo changes, invitations, role/removal, acceptance/rejection a
 Real-service integration creates its own `ventro_org_it_<uuid>` database, deploys both migrations, and tests sessions, verification, tenant isolation, each role, input/CSRF, private image validation, actual invitation email, expiration/replacement/revocation, concurrent acceptance, membership removal, concurrent last-owner protection, disabled-owner removal, platform role provisioning/revocation and audit content. Its compiled API runs in a separate Node process with an ephemeral loopback port, outside Vitest instrumentation; readiness/shutdown use private process IPC. This avoids Windows native worker failures from hosting the application inside the test worker, while exercising the real application bootstrap and HTTP boundary. Browser tests create uniquely named local `.test` fixture accounts, exercise real APIs/mail, inspect English/Arabic themes/mobile/desktop with axe, and clean only their owned organizations/accounts. There is no test cleanup API. Exact executed results and host limitations are in PROJECT_STATE.
 
 No RLS, independent penetration test, broad browser certification, production infrastructure, backups, load capacity, event logic, OAuth or MFA is claimed. Production HTTPS/SMTP, trusted ingress/client-IP abuse controls, secrets/rotation, legal operator, reviewed policies, backup/restore and a trusted Platform Admin procedure remain release dependencies.
+
+## Phase 3 review (2026-11-24)
+
+The dashboard switcher includes Owner, Event Manager and Check-in Staff workspaces. Selecting a staff membership opens the existing Attendees page; it grants no organizer dashboard, team, poll or event management permission. Participant memberships remain in the organization directory and are not organizer switcher entries. Both localized modal descriptions reflect this policy without changing the visual design.
+
+Current session checks are shared through `AuthService.requireSession`; tenant transactions still acquire the actor lock before the organization lock and use live membership/permission checks. Engagement now follows the same lock order and transaction boundary. A stale Platform Admin snapshot cannot bypass the fresh global-role check in `platformList`.
+
+The expanded regressions cover revocation during a blocked operation and expired-session workspace switching. [PHASE3_AUTH_RBAC.md](PHASE3_AUTH_RBAC.md) records exact executed results and remaining launch gates. Historical migration/verification entries above are retained; this phase changes neither schema nor migration history.

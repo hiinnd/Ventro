@@ -97,8 +97,8 @@ export function OrganizationSwitcher({
         onOpenChange={setOpen}
         title={t('Choose your workspace', 'اختر مساحة عملك')}
         description={t(
-          'Only organizations where you are an Owner or Event Manager are available here.',
-          'تظهر المؤسسات التي تملك فيها دور المالك أو مدير الفعاليات فقط.',
+          'Choose an organization where you are an Owner, Event Manager or Check-in Staff.',
+          'اختر مؤسسة تملك فيها دور المالك أو مدير الفعاليات أو موظف تسجيل الحضور.',
         )}
         closeLabel={t('Close organization switcher', 'إغلاق مبدّل المؤسسات')}
       >
@@ -145,7 +145,9 @@ export function OrganizationChoices({
       // after the response cookie has committed rather than reusing the RSC
       // tree that rendered the picker with the prior active organization.
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-      window.location.assign(dashboardRoute(locale, org.id, section));
+      window.location.assign(
+        dashboardRoute(locale, org.id, org.role === 'CHECK_IN_STAFF' ? 'attendees' : section),
+      );
     } catch {
       setFailed(true);
     } finally {
@@ -190,8 +192,8 @@ export function OrganizationChoices({
         <EmptyState
           title={t('No organizer workspaces yet', 'لا توجد مساحة منظّم بعد')}
           description={t(
-            'Create an organization or accept an invitation as an Owner or Event Manager.',
-            'أنشئ مؤسسة أو اقبل دعوة بدور المالك أو مدير الفعاليات.',
+            'Create an organization or accept an invitation as an Owner, Event Manager or Check-in Staff.',
+            'أنشئ مؤسسة أو اقبل دعوة بدور المالك أو مدير الفعاليات أو موظف تسجيل الحضور.',
           )}
           action={
             <Button asChild>

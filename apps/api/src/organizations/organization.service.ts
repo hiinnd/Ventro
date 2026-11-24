@@ -3,7 +3,6 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
@@ -74,24 +73,9 @@ export class OrganizationService {
   ) {}
 
   private async actor(tx: Prisma.TransactionClient, auth: AuthContext) {
-    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${auth.user.id}::uuid FOR UPDATE`;
-    const session = await tx.session.findFirst({
-      where: {
-        id: auth.session.id,
-        userId: auth.user.id,
-        tokenHash: auth.session.tokenHash,
-        credentialVersion: auth.user.credentialVersion,
-        expiresAt: { gt: new Date() },
-        absoluteExpiresAt: { gt: new Date() },
-        user: { status: 'ACTIVE', credentialVersion: auth.user.credentialVersion },
-      },
-      include: { user: true },
-    });
-    if (!session) throw new UnauthorizedException('Sign in to continue');
-    if (!session.user.emailVerifiedAt)
-      throw new ForbiddenException('Verify your email to continue');
-    return session.user;
+    return (await this.auth.requireSession(tx, auth, true)).user;
   }
+
   private async tenant<T>(
     auth: AuthContext,
     id: string,

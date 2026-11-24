@@ -64,10 +64,12 @@ export class TicketingService {
     return this.pdf(await this.findGuestTicket(ticketId, token));
   }
   async download(auth: AuthContext, ticketId: string) {
-    const ticket = await this.db.ticket.findFirst({
-      where: { id: ticketId, registration: { userId: auth.user.id } },
-      include: { registration: { include: { event: true } } },
-    });
+    const ticket = await this.organizations.withVerifiedActor(auth, (tx) =>
+      tx.ticket.findFirst({
+        where: { id: ticketId, registration: { userId: auth.user.id } },
+        include: { registration: { include: { event: true } } },
+      }),
+    );
     if (!ticket) throw new NotFoundException('Ticket not found');
     return this.pdf(ticket);
   }
@@ -118,28 +120,30 @@ export class TicketingService {
   }
 
   async mine(auth: AuthContext) {
-    const tickets = await this.db.ticket.findMany({
-      where: { registration: { userId: auth.user.id } },
-      include: {
-        registration: {
-          include: {
-            event: { select: { title: true, slug: true, startsAt: true, timezone: true } },
+    return this.organizations.withVerifiedActor(auth, async (tx) => {
+      const tickets = await tx.ticket.findMany({
+        where: { registration: { userId: auth.user.id } },
+        include: {
+          registration: {
+            include: {
+              event: { select: { title: true, slug: true, startsAt: true, timezone: true } },
+            },
           },
         },
-      },
-      orderBy: { createdAt: 'desc' },
+        orderBy: { createdAt: 'desc' },
+      });
+      return {
+        items: tickets.map((ticket) => ({
+          id: ticket.id,
+          credential: ticket.credential,
+          revokedAt: ticket.revokedAt?.toISOString() ?? null,
+          event: {
+            ...ticket.registration.event,
+            startsAt: ticket.registration.event.startsAt?.toISOString() ?? null,
+          },
+        })),
+      };
     });
-    return {
-      items: tickets.map((ticket) => ({
-        id: ticket.id,
-        credential: ticket.credential,
-        revokedAt: ticket.revokedAt?.toISOString() ?? null,
-        event: {
-          ...ticket.registration.event,
-          startsAt: ticket.registration.event.startsAt?.toISOString() ?? null,
-        },
-      })),
-    };
   }
 
   async revoke(auth: AuthContext, organizationId: string, ticketId: string, context: AuditContext) {

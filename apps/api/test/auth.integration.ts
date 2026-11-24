@@ -26,6 +26,24 @@ const { tokenHash } = requireCompiled(
 const { OrganizationAccessService } = requireCompiled(
   '../dist/organizations/organization-access.service.js',
 ) as typeof import('../dist/organizations/organization-access.service.js');
+const { AuthService } = requireCompiled(
+  '../dist/auth/auth.service.js',
+) as typeof import('../dist/auth/auth.service.js');
+const { PasswordService } = requireCompiled(
+  '../dist/auth/password.service.js',
+) as typeof import('../dist/auth/password.service.js');
+const { OrganizationService } = requireCompiled(
+  '../dist/organizations/organization.service.js',
+) as typeof import('../dist/organizations/organization.service.js');
+const { EngagementService } = requireCompiled(
+  '../dist/engagement/engagement.service.js',
+) as typeof import('../dist/engagement/engagement.service.js');
+const { TicketingService } = requireCompiled(
+  '../dist/ticketing/ticketing.service.js',
+) as typeof import('../dist/ticketing/ticketing.service.js');
+const { RegistrationsService } = requireCompiled(
+  '../dist/registrations/registrations.service.js',
+) as typeof import('../dist/registrations/registrations.service.js');
 const run = randomUUID().replaceAll('-', '');
 const databaseName = 'ventro_auth_it_' + run;
 const password = 'A unique test passphrase ' + run.slice(0, 8);
@@ -53,6 +71,9 @@ async function createApp(smtpPort = 1025) {
   configureApp(instance);
   await instance.init();
   await instance.listen(0, '127.0.0.1');
+  await waitFor(async () =>
+    (await request(instance.getHttpServer()).get('/api/health')).status === 200 ? true : undefined,
+  );
   return instance;
 }
 function post(action: string, body: object = {}, cookie?: string) {
@@ -406,6 +427,199 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
       .set('Cookie', disabled.cookie)
       .expect(401);
     await post('login', { email, password }).expect(401);
+  });
+  it('rechecks revoked, rotated, expired, disabled and unverified sessions at protected service boundaries', async () => {
+    const passwordHash = await app.get(PasswordService).hash(password);
+    const authService = app.get(AuthService);
+    const orgs = app.get(OrganizationService);
+    const engagement = app.get(EngagementService);
+    const tickets = app.get(TicketingService);
+    const registrations = app.get(RegistrationsService);
+    for (const change of [
+      'logout',
+      'rotation',
+      'idle',
+      'absolute',
+      'credentials',
+      'disabled',
+      'unverified',
+    ]) {
+      const user = await db.user.create({
+        data: {
+          email: nextEmail(),
+          name: 'Session boundary fixture',
+          passwordHash,
+          emailVerifiedAt: new Date(),
+        },
+      });
+      const current = await authService.login(user.email, password, {});
+      const stale = await authService.authenticate(current.token);
+      const org = await db.organization.create({
+        data: {
+          name: 'Session boundary',
+          slug: 'boundary-' + randomUUID(),
+          members: { create: { userId: user.id, role: 'OWNER' } },
+        },
+      });
+      const event = await db.event.create({
+        data: {
+          organizationId: org.id,
+          title: 'Protected event',
+          slug: 'boundary-' + randomUUID(),
+          status: 'PUBLISHED',
+          visibility: 'PUBLIC',
+        },
+      });
+      if (change === 'logout') await authService.logout(current.token, {});
+      if (change === 'rotation') await authService.renew(stale, {});
+      if (change === 'idle')
+        await db.session.update({
+          where: { id: stale.session.id },
+          data: { expiresAt: new Date(Date.now() - 1000) },
+        });
+      if (change === 'absolute')
+        await db.session.update({
+          where: { id: stale.session.id },
+          data: {
+            expiresAt: new Date(Date.now() - 2000),
+            absoluteExpiresAt: new Date(Date.now() - 1000),
+          },
+        });
+      if (change === 'credentials')
+        await db.user.update({
+          where: { id: user.id },
+          data: { credentialVersion: { increment: 1 } },
+        });
+      if (change === 'disabled')
+        await db.user.update({ where: { id: user.id }, data: { status: 'DISABLED' } });
+      if (change === 'unverified')
+        await db.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+      const code = change === 'unverified' ? 403 : 401;
+      const calls = [
+        () => orgs.list(stale, 1),
+        () => engagement.room(stale, event.id),
+        () => engagement.questions(stale, event.id),
+        () => engagement.createPoll(stale, event.id, 'Unauthorized poll', ['A', 'B'], false, {}),
+        () => tickets.mine(stale),
+        () => tickets.download(stale, randomUUID()),
+        () => registrations.mine(stale, 1),
+        () => registrations.receipt(randomUUID(), stale),
+        () => registrations.submit(stale, event.slug, { answers: {} }, {}),
+      ];
+      for (const invoke of calls)
+        await expect(invoke(), change).rejects.toMatchObject({ status: code });
+      expect(await db.poll.count({ where: { eventId: event.id } })).toBe(0);
+      expect(await db.registration.count({ where: { eventId: event.id } })).toBe(0);
+    }
+  });
+  it('does not enqueue verification emails using a logged-out or rotated session snapshot', async () => {
+    const service = app.get(AuthService);
+    const passwordHash = await app.get(PasswordService).hash(password);
+    for (const change of ['logout', 'rotation']) {
+      const user = await db.user.create({
+        data: { email: nextEmail(), name: 'Unverified fixture', passwordHash },
+      });
+      const current = await service.login(user.email, password, {});
+      const stale = await service.authenticate(current.token);
+      if (change === 'logout') await service.logout(current.token, {});
+      else await service.renew(stale, {});
+      await expect(service.resendVerification(stale, {})).rejects.toMatchObject({ status: 401 });
+      expect(await db.emailVerificationToken.count({ where: { userId: user.id } })).toBe(0);
+      expect(await db.emailOutbox.count({ where: { userId: user.id } })).toBe(0);
+    }
+  });
+  it('checks current platform privileges rather than a previously authenticated admin snapshot', async () => {
+    const service = app.get(AuthService);
+    const passwordHash = await app.get(PasswordService).hash(password);
+    const user = await db.user.create({
+      data: {
+        email: nextEmail(),
+        name: 'Revoked admin fixture',
+        passwordHash,
+        emailVerifiedAt: new Date(),
+        platformRole: 'PLATFORM_ADMIN',
+      },
+    });
+    const current = await service.login(user.email, password, {});
+    const stale = await service.authenticate(current.token);
+    await expect(app.get(OrganizationService).platformList(stale, 1)).resolves.toHaveProperty(
+      'items',
+    );
+    await db.user.update({ where: { id: user.id }, data: { platformRole: 'USER' } });
+    await expect(app.get(OrganizationService).platformList(stale, 1)).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+  it('rechecks engagement permissions after waiting for a concurrent role revocation to commit', async () => {
+    const passwordHash = await app.get(PasswordService).hash(password);
+    const user = await db.user.create({
+      data: {
+        email: nextEmail(),
+        name: 'Concurrent manager',
+        passwordHash,
+        emailVerifiedAt: new Date(),
+      },
+    });
+    const service = app.get(AuthService);
+    const session = await service.login(user.email, password, {});
+    const stale = await service.authenticate(session.token);
+    const org = await db.organization.create({
+      data: {
+        name: 'Concurrent permissions',
+        slug: 'concurrency-' + randomUUID(),
+        members: { create: { userId: user.id, role: 'EVENT_MANAGER' } },
+      },
+    });
+    const event = await db.event.create({
+      data: {
+        organizationId: org.id,
+        title: 'Protected event',
+        slug: 'concurrency-' + randomUUID(),
+        status: 'PUBLISHED',
+        visibility: 'PUBLIC',
+      },
+    });
+    let locked!: () => void;
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const change = db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${org.id}::uuid FOR UPDATE`;
+      await tx.organizationMember.update({
+        where: { organizationId_userId: { organizationId: org.id, userId: user.id } },
+        data: { role: 'PARTICIPANT' },
+      });
+      locked();
+      await gate;
+    });
+    await Promise.race([ready, change]);
+    const attempt = app
+      .get(EngagementService)
+      .createPoll(stale, event.id, 'Must not be created', ['A', 'B'], false, {});
+    // Observe failures immediately, and always settle them even if monitoring fails.
+    const outcome = attempt.then(
+      () => ({ error: null }),
+      (error: unknown) => ({ error }),
+    );
+    try {
+      await waitFor(async () => {
+        const { rows } = await administrative.query<{ waiting: boolean }>(
+          "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE OF o%') AS waiting",
+          [databaseName],
+        );
+        return rows[0]?.waiting ? true : undefined;
+      }, 1000);
+    } finally {
+      release();
+      await change;
+      await outcome;
+    }
+    expect((await outcome).error).toMatchObject({ status: 404 });
+    expect(await db.poll.count({ where: { eventId: event.id } })).toBe(0);
   });
   it('enforces rate limits in actual Redis with Retry-After', async () => {
     const email = nextEmail();
