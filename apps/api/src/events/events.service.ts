@@ -53,6 +53,9 @@ export class EventsService {
     private readonly organizations: OrganizationService,
     private readonly audit: AuditService,
   ) {}
+  private lockEvent(tx: Prisma.TransactionClient, organizationId: string, id: string) {
+    return tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${id}::uuid AND "organizationId" = ${organizationId}::uuid FOR UPDATE`;
+  }
   private async uniqueSlug(tx: Prisma.TransactionClient, title: string) {
     const base = slugify(title);
     for (let n = 0; n < 20; n++) {
@@ -62,8 +65,9 @@ export class EventsService {
     throw new ConflictException('Unable to reserve event address');
   }
   private dates(input: EventDraftDto) {
-    const start = input.startsAt ? new Date(input.startsAt) : undefined,
-      end = input.endsAt ? new Date(input.endsAt) : undefined,
+    const start =
+        input.startsAt === null ? null : input.startsAt ? new Date(input.startsAt) : undefined,
+      end = input.endsAt === null ? null : input.endsAt ? new Date(input.endsAt) : undefined,
       deadline =
         input.registrationDeadline === null
           ? null
@@ -97,10 +101,16 @@ export class EventsService {
       throw new BadRequestException('A venue is required');
     if (row.locationType === 'ONLINE' && !row.onlineUrl.trim())
       throw new BadRequestException('A secure online URL is required');
+    if (
+      row.endsAt <= row.startsAt ||
+      (row.registrationDeadline && row.registrationDeadline > row.startsAt)
+    )
+      throw new BadRequestException('Invalid event schedule or registration deadline');
     const ordered = [...row.sessions].sort((a, b) => +a.startsAt - +b.startsAt);
     for (let i = 0; i < ordered.length; i++) {
       const s = ordered[i]!;
       if (
+        !s.title.trim() ||
         s.endsAt <= s.startsAt ||
         s.startsAt < row.startsAt ||
         s.endsAt > row.endsAt ||
@@ -143,7 +153,7 @@ export class EventsService {
         tx.event.findMany({
           where,
           include,
-          orderBy: { updatedAt: 'desc' },
+          orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
           skip: (page - 1) * 25,
           take: 25,
         }),
@@ -167,19 +177,32 @@ export class EventsService {
     context: AuditContext,
   ) {
     return this.organizations.withTenant(auth, organizationId, 'events:write', async (tx) => {
+      await this.lockEvent(tx, organizationId, id);
       const current = await tx.event.findFirst({ where: { id, organizationId }, include });
       if (!current) throw new NotFoundException('Event not found');
       if (current.status === 'CANCELLED')
         throw new ConflictException('Cancelled events cannot be edited');
       const d = this.dates({
         ...input,
-        startsAt: input.startsAt ?? current.startsAt?.toISOString(),
-        endsAt: input.endsAt ?? current.endsAt?.toISOString(),
+        startsAt: input.startsAt === undefined ? current.startsAt?.toISOString() : input.startsAt,
+        endsAt: input.endsAt === undefined ? current.endsAt?.toISOString() : input.endsAt,
         registrationDeadline:
           input.registrationDeadline === undefined
             ? current.registrationDeadline?.toISOString()
             : input.registrationDeadline,
       });
+      if (input.onlineUrl) {
+        const url = new URL(input.onlineUrl);
+        if (url.username || url.password)
+          throw new BadRequestException('Online URLs cannot contain credentials');
+      }
+      if (
+        input.capacity !== undefined &&
+        input.capacity !== null &&
+        input.capacity <
+          (await tx.registration.count({ where: { eventId: id, status: 'CONFIRMED' } }))
+      )
+        throw new ConflictException('Capacity cannot be lower than confirmed registrations');
       let categoryId = current.categoryId;
       if (input.category !== undefined) {
         const name = input.category.trim();
@@ -210,17 +233,24 @@ export class EventsService {
       };
       await tx.event.update({ where: { id }, data });
       if (speakers !== undefined) {
-        await tx.eventSpeaker.deleteMany({ where: { eventId: id } });
-        if (speakers.length)
-          await tx.eventSpeaker.createMany({
-            data: speakers.map((s, position) => ({
-              eventId: id,
-              name: s.name.trim(),
-              title: s.title?.trim() ?? '',
-              bio: s.bio?.trim() ?? '',
-              position,
-            })),
-          });
+        const ids = speakers.flatMap((s) => (s.id ? [s.id] : []));
+        if (
+          new Set(ids).size !== ids.length ||
+          ids.some((speakerId) => !current.speakers.some((s) => s.id === speakerId))
+        )
+          throw new BadRequestException('Invalid speaker identity');
+        await tx.eventSpeaker.deleteMany({ where: { eventId: id, id: { notIn: ids } } });
+        for (const [position, s] of speakers.entries()) {
+          const speaker = {
+            eventId: id,
+            name: s.name.trim(),
+            title: s.title?.trim() ?? '',
+            bio: s.bio?.trim() ?? '',
+            position,
+          };
+          if (s.id) await tx.eventSpeaker.update({ where: { id: s.id }, data: speaker });
+          else await tx.eventSpeaker.create({ data: speaker });
+        }
       }
       if (input.sessions !== undefined) {
         const speakerRows = await tx.eventSpeaker.findMany({
@@ -249,6 +279,11 @@ export class EventsService {
           throw new ConflictException('Referenced sessions cannot be removed');
         await tx.eventSession.deleteMany({ where: { eventId: id, id: { in: removed } } });
         for (const [position, s] of input.sessions.entries()) {
+          if (
+            new Date(s.endsAt) <= new Date(s.startsAt) ||
+            (s.speakerIndex !== undefined && !speakerRows[s.speakerIndex])
+          )
+            throw new BadRequestException('Invalid agenda schedule or speaker');
           const data = {
             eventId: id,
             title: s.title.trim(),
@@ -286,6 +321,7 @@ export class EventsService {
     const permission =
       action === 'cancel' || action === 'unpublish' ? 'events:state' : 'events:publish';
     return this.organizations.withTenant(auth, organizationId, permission, async (tx) => {
+      await this.lockEvent(tx, organizationId, id);
       const row = await tx.event.findFirst({ where: { id, organizationId }, include });
       if (!row) throw new NotFoundException('Event not found');
       if (row.status === 'CANCELLED')
@@ -301,9 +337,18 @@ export class EventsService {
           throw new ConflictException('Only published events can be unpublished');
         await tx.event.update({ where: { id }, data: { status: 'UNPUBLISHED' } });
       } else {
+        const cancelledAt = new Date();
         await tx.event.update({
           where: { id },
-          data: { status: 'CANCELLED', cancelledAt: new Date() },
+          data: { status: 'CANCELLED', cancelledAt },
+        });
+        await tx.registration.updateMany({
+          where: { eventId: id, status: 'CONFIRMED' },
+          data: { status: 'CANCELLED' },
+        });
+        await tx.ticket.updateMany({
+          where: { registration: { eventId: id }, revokedAt: null },
+          data: { revokedAt: cancelledAt },
         });
       }
       await this.audit.write(
@@ -325,7 +370,7 @@ export class EventsService {
         data: {
           organizationId,
           categoryId: src.categoryId,
-          title: src.title + ' (copy)',
+          title: src.title.slice(0, 173) + ' (copy)',
           description: src.description,
           slug: await this.uniqueSlug(tx, src.title + ' copy'),
           visibility: src.visibility,
@@ -334,6 +379,9 @@ export class EventsService {
           onlineUrl: src.onlineUrl,
           timezone: src.timezone,
           capacity: src.capacity,
+          startsAt: src.startsAt,
+          endsAt: src.endsAt,
+          registrationDeadline: src.registrationDeadline,
         },
         include,
       });
@@ -367,6 +415,42 @@ export class EventsService {
                 : (copiedSpeakers[src.speakers.findIndex((x) => x.id === s.speakerId)]?.id ?? null),
           })),
         });
+      const form = await tx.registrationForm.findUnique({
+        where: { eventId: id },
+        include: { fields: true },
+      });
+      if (form)
+        await tx.registrationForm.create({
+          data: {
+            eventId: copy.id,
+            status: 'DRAFT',
+            fields: {
+              create: form.fields.map((f) => ({
+                key: f.key,
+                type: f.type,
+                label: f.label,
+                helpText: f.helpText,
+                required: f.required,
+                options: f.options ?? Prisma.JsonNull,
+                visibilityRule: f.visibilityRule ?? Prisma.JsonNull,
+                position: f.position,
+              })),
+            },
+          },
+        });
+      const cover = await tx.eventMedia.findUnique({
+        where: { eventId_kind: { eventId: id, kind: 'COVER' } },
+      });
+      if (cover)
+        await tx.eventMedia.create({
+          data: {
+            eventId: copy.id,
+            kind: 'COVER',
+            data: cover.data,
+            mimeType: cover.mimeType,
+            digest: cover.digest,
+          },
+        });
       await this.audit.write(
         'EVENT_DUPLICATED',
         auth.user.id,
@@ -386,12 +470,21 @@ export class EventsService {
     context: AuditContext,
   ) {
     return this.organizations.withTenant(auth, organizationId, 'events:write', async (tx) => {
+      await this.lockEvent(tx, organizationId, id);
       if (!file || file.size > 2 * 1024 * 1024)
         throw new BadRequestException('Use a PNG, JPEG or WebP image up to 2 MiB');
       const event = await tx.event.findFirst({ where: { id, organizationId } });
       if (!event) throw new NotFoundException('Event not found');
+      if (event.status === 'CANCELLED')
+        throw new ConflictException('Cancelled events cannot be edited');
       let data: Buffer;
       try {
+        const metadata = await sharp(file.buffer, {
+          limitInputPixels: 16_000_000,
+          animated: true,
+        }).metadata();
+        if (!['png', 'jpeg', 'webp'].includes(metadata.format ?? '') || (metadata.pages ?? 1) !== 1)
+          throw new Error('Use a static PNG, JPEG or WebP');
         data = await sharp(file.buffer, { animated: false, limitInputPixels: 16_000_000 })
           .rotate()
           .resize(1600, 900, { fit: 'cover', withoutEnlargement: true })
@@ -440,7 +533,7 @@ export class EventsService {
       this.db.event.findMany({
         where,
         include,
-        orderBy: { startsAt: 'asc' },
+        orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
         skip: (query.page - 1) * 25,
         take: 25,
       }),
@@ -463,7 +556,12 @@ export class EventsService {
   }
   async publicCover(slug: string) {
     const event = await this.db.event.findFirst({
-      where: { slug, status: 'PUBLISHED', visibility: 'PUBLIC' },
+      where: {
+        slug,
+        status: 'PUBLISHED',
+        visibility: 'PUBLIC',
+        organization: { archivedAt: null },
+      },
       select: { media: { where: { kind: 'COVER' }, select: { data: true, mimeType: true } } },
     });
     const cover = event?.media[0];

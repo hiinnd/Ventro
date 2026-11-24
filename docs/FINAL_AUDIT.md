@@ -518,3 +518,29 @@ Earlier runs are not counted as aggregate passes. The first had 51 passing tests
 3. Keep unrelated product gaps open, including private participant access, incomplete moderation behavior, certificate-job dispatch/recovery and unfinished billing/analytics/notification capabilities. This phase does not implement these features or replace them with mock data.
 
 The exact changed files, retained role matrix, verification commands and remaining limits are documented in [PHASE3_AUTH_RBAC.md](PHASE3_AUTH_RBAC.md), with updates to [AUTHENTICATION.md](AUTHENTICATION.md) and [ORGANIZATIONS.md](ORGANIZATIONS.md). No dependencies, schema, migrations, production configuration or existing project records were changed.
+
+## Phase 4 — event management and registration (2026-11-24)
+
+Baseline: Phase 3 commit `02a9166`. Existing Event Builder, participant pages, layouts, styles, images, translations and themes are retained. No dependency or schema/migration change was introduced. The overall production verdict remains **NOT READY**.
+
+### Current implementation
+
+- Event edits, lifecycle transitions and form publication share booking's event lock. A capacity reduction cannot go below the confirmed count, and requests waiting behind changes re-read the current schedule/schema/capacity. Registration takes a shared organization lock first and reads current account identity from the verified locked session.
+- Cancelling an event atomically cancels confirmed registrations and revokes tickets, retaining history. Existing confirmation markup now renders cancellation instead of becoming a 404. Guest and account methods share the same transaction and existing unique database constraints.
+- Event DTOs, explicit draft-date clearing, stable speaker identities/session assignments, complete draft duplication and bounded static-image decoding address remaining event-specific portions of F11/F15 and lifecycle inconsistencies. Session attendance/reference protections are preserved.
+- The shared form evaluator addresses F16: typed acyclic dependencies, valid visible source values, rejection of unknown answers, real date/email/phone syntax, finite numbers, whitespace validation, optional unchecked consent and cleared-number behavior. The editor keeps focus while keys change and supports an identity-only custom schema.
+- Registration relay allowlists, byte bounds and response contracts address the registration portion of F38. Stable pagination and existing filtered CSV/formula escaping remain permission-scoped. Other relay and production findings are not silently closed.
+
+### Verification and acceptance
+
+The final backend aggregate passed **64/64 tests in five files**, exit code 0 (`.local/phase4/integration.log` and `.exit`), including 11 new event/registration workflow cases and the existing 53 regressions. Real isolated PostgreSQL/migrations, Redis, Mailpit, HTTP and Socket.IO were used; no application timeout or rate policy was relaxed. Initial focused runs also passed 10 backend and 9 unit cases.
+
+`pnpm check` passed with exit code 0 (`.local/phase4/check.log` and `.exit`), including brand integrity, formatting, ESLint, all workspace type checks, **29 API + 27 web unit tests**, and API/Next.js production builds. Browser acceptance remains pending; exact paths and final results are maintained in [PHASE4_EVENTS_REGISTRATION.md](PHASE4_EVENTS_REGISTRATION.md), with updates in [EVENTS.md](EVENTS.md) and [REGISTRATIONS.md](REGISTRATIONS.md).
+
+### Remaining scope and prioritized work
+
+1. Complete the final event/guest/account/browser regressions and the repository checks before closing local Phase 4 acceptance.
+2. Retain the production gates for trusted ingress/shared-network throttling, HTTPS/cookies, managed SMTP, secret rotation, recovery/monitoring, backup/restore, load/lock contention and provider/operator acceptance.
+3. Keep private participant access, guest proof/claim/recovery and bearer-link redaction, lifecycle email producers, certificate management/recovery/PDF fidelity and other unfinished product capabilities explicit. No individual registration cancellation control was added to the preserved management UI; existing management tools and event-wide cancellation are in scope.
+
+No launch or subsequent phase was performed, and earlier QA snapshots are not substituted for current execution evidence.

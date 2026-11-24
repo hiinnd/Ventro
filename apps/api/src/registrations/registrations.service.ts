@@ -12,6 +12,7 @@ import { normalizeEmail, randomToken, tokenHash } from '../auth/crypto';
 import { EmailService } from '../auth/email.service';
 import { PrismaService } from '../database/prisma.service';
 import { Prisma } from '../generated/prisma/client';
+import { evaluateRegistrationAnswers, registrationSchemaIssue } from '@ventro/types';
 import type { Environment } from '../config/environment';
 import { OrganizationService } from '../organizations/organization.service';
 import type { RegistrationListQuery, SaveFormDto, SubmitRegistrationDto } from './registration.dto';
@@ -47,19 +48,8 @@ export class RegistrationsService {
     private readonly config: ConfigService<Environment, true>,
   ) {}
   private checkSchema(input: SaveFormDto) {
-    const keys = new Set<string>();
-    for (const f of input.fields) {
-      if (keys.has(f.key)) throw formError('Field keys must be unique');
-      keys.add(f.key);
-      if (['SELECT', 'RADIO', 'CHECKBOX'].includes(f.type) && (!f.options || f.options.length < 1))
-        throw formError('Choice fields require options');
-      if (
-        f.visibilityRule &&
-        !keys.has(f.visibilityRule.field) &&
-        !input.fields.some((x) => x.key === f.visibilityRule!.field)
-      )
-        throw formError('Visibility rule references an unknown field');
-    }
+    const issue = registrationSchemaIssue(input.fields);
+    if (issue) throw formError(issue);
   }
   async getOrganizerForm(auth: AuthContext, org: string, eventId: string) {
     return this.orgs.withTenant(auth, org, 'events:read', async (tx) => {
@@ -84,6 +74,8 @@ export class RegistrationsService {
       await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${eventId}::uuid AND "organizationId" = ${org}::uuid FOR UPDATE`;
       const event = await tx.event.findFirst({ where: { id: eventId, organizationId: org } });
       if (!event) throw new NotFoundException('Event not found');
+      if (event.status === 'CANCELLED')
+        throw new ConflictException('Cancelled events cannot be edited');
       const form = await tx.registrationForm.upsert({
         where: { eventId },
         create: { eventId, status: 'DRAFT' },
@@ -110,8 +102,10 @@ export class RegistrationsService {
           label: f.label.trim(),
           helpText: f.helpText?.trim() ?? '',
           required: f.required,
-          options: f.options ?? Prisma.JsonNull,
-          visibilityRule: f.visibilityRule ?? Prisma.JsonNull,
+          options: f.options?.map((option) => option.trim()) ?? Prisma.JsonNull,
+          visibilityRule: f.visibilityRule
+            ? { field: f.visibilityRule.field, equals: f.visibilityRule.equals }
+            : Prisma.JsonNull,
           position,
         };
         await tx.formField.upsert({
@@ -137,6 +131,7 @@ export class RegistrationsService {
   }
   async publishForm(auth: AuthContext, org: string, eventId: string, context: AuditContext) {
     return this.orgs.withTenant(auth, org, 'events:publish', async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${eventId}::uuid AND "organizationId" = ${org}::uuid FOR UPDATE`;
       const event = await tx.event.findFirst({ where: { id: eventId, organizationId: org } });
       if (!event) throw new NotFoundException('Event not found');
       const form = await tx.registrationForm.findUnique({
@@ -144,6 +139,8 @@ export class RegistrationsService {
         include: formInclude,
       });
       if (!form) throw formError('Create a registration form first');
+      const issue = registrationSchemaIssue(form.fields);
+      if (issue) throw formError(issue);
       if (event.status !== 'PUBLISHED')
         throw formError('Publish the event before its registration form');
       await tx.registrationForm.update({ where: { id: form.id }, data: { status: 'PUBLISHED' } });
@@ -172,47 +169,20 @@ export class RegistrationsService {
       throw new NotFoundException('Registration is not available');
     return formView(event.registrationForm);
   }
-  private visible(field: { visibilityRule: Prisma.JsonValue }, answers: Record<string, unknown>) {
-    const rule = field.visibilityRule;
-    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) return true;
-    const x = rule as { field?: unknown; equals?: unknown };
-    return typeof x.field === 'string' && answers[x.field] === x.equals;
-  }
   private validate(
     fields: Prisma.FormFieldGetPayload<Prisma.FormFieldDefaultArgs>[],
     answers: Record<string, unknown>,
   ) {
-    const values: { formFieldId: string; value: Prisma.InputJsonValue }[] = [];
-    for (const f of fields) {
-      if (!this.visible(f, answers)) continue;
-      const raw = answers[f.key];
-      const absent =
-        raw === undefined || raw === null || raw === '' || (Array.isArray(raw) && raw.length === 0);
-      if (f.required && absent) throw formError('Complete all required fields');
-      if (absent) continue;
-      const options = Array.isArray(f.options)
-        ? f.options.filter((x): x is string => typeof x === 'string')
-        : [];
-      const value: Prisma.InputJsonValue = raw as Prisma.InputJsonValue;
-      if (['TEXT', 'TEXTAREA', 'PHONE', 'DATE', 'SELECT', 'RADIO', 'EMAIL'].includes(f.type)) {
-        if (typeof raw !== 'string' || raw.length > 4000) throw formError('Invalid field value');
-        if ((f.type === 'SELECT' || f.type === 'RADIO') && options.length && !options.includes(raw))
-          throw formError('Invalid option');
-        if (f.type === 'EMAIL' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw))
-          throw formError('Invalid email');
-      } else if (f.type === 'NUMBER') {
-        if (typeof raw !== 'number' || !Number.isFinite(raw)) throw formError('Invalid number');
-      } else if (f.type === 'CHECKBOX') {
-        if (
-          !Array.isArray(raw) ||
-          raw.some((v) => typeof v !== 'string') ||
-          raw.some((v) => !options.includes(v as string))
-        )
-          throw formError('Invalid choice');
-      } else if (f.type === 'CONSENT' && raw !== true) throw formError('Consent is required');
-      values.push({ formFieldId: f.id, value });
-    }
-    return values;
+    const issue = registrationSchemaIssue(fields);
+    if (issue) throw formError('The registration form needs an organizer update');
+    const result = evaluateRegistrationAnswers(fields, answers);
+    if (Object.keys(result.errors).length)
+      throw formError('Complete all required fields with valid answers');
+    return fields.flatMap((field) =>
+      Object.prototype.hasOwnProperty.call(result.values, field.key)
+        ? [{ formFieldId: field.id, value: result.values[field.key]! as Prisma.InputJsonValue }]
+        : [],
+    );
   }
   async submit(
     auth: AuthContext | null,
@@ -222,131 +192,141 @@ export class RegistrationsService {
   ) {
     const accountRegistration = input.registrationType !== 'GUEST';
     if (accountRegistration && !auth) throw formError('Sign in to register with a VENTRO account');
-    const attendeeEmail = accountRegistration
-      ? auth!.user.email
-      : normalizeEmail(input.guestEmail ?? '');
-    const attendeeName = accountRegistration ? auth!.user.name : (input.guestName ?? '').trim();
-    if (!attendeeEmail || !attendeeName) throw formError('Guest name and email are required');
-    const locale = accountRegistration
-      ? auth!.user.locale === 'ar'
-        ? 'ar'
-        : 'en'
-      : (input.locale ?? 'en');
     const guestAccessToken = accountRegistration ? undefined : randomToken();
-    return this.db.$transaction(async (tx) => {
-      if (accountRegistration) await this.auth.requireSession(tx, auth!, true);
-      await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "slug" = ${slug} FOR UPDATE`;
-      const event = await tx.event.findFirst({
-        where: {
-          slug,
-          status: 'PUBLISHED',
-          visibility: 'PUBLIC',
-          organization: { archivedAt: null },
-        },
-        include: { registrationForm: { include: formInclude } },
-      });
-      if (!event?.registrationForm || event.registrationForm.status !== 'PUBLISHED')
-        throw new NotFoundException('Registration is not available');
-      await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${event.id}::uuid FOR UPDATE`;
-      const now = new Date();
-      if (event.registrationDeadline && event.registrationDeadline <= now)
-        throw formError('Registration has closed');
-      const existing = await tx.registration.findUnique({
-        where: { eventId_attendeeEmail: { eventId: event.id, attendeeEmail } },
-      });
-      if (existing) throw new ConflictException('You are already registered for this event');
-      if (event.capacity !== null) {
-        const count = await tx.registration.count({
-          where: { eventId: event.id, status: 'CONFIRMED' },
-        });
-        if (count >= event.capacity) throw new ConflictException('This event has reached capacity');
-      }
-      const answers = this.validate(event.registrationForm.fields, input.answers);
-      const registration = await tx.registration.create({
-        data: {
-          eventId: event.id,
-          attendeeEmail,
-          attendeeName,
-          ...(accountRegistration ? { userId: auth!.user.id } : {}),
-          answers: { create: answers },
-        },
-      });
-      const ticketSecret = randomBytes(32).toString('base64url');
-      const ticketCredential = randomUUID();
-      const ticket = await tx.ticket.create({
-        data: {
-          registrationId: registration.id,
-          credential: ticketCredential,
-          tokenHash: createHash('sha256').update(ticketSecret).digest('hex'),
-          ...(guestAccessToken
-            ? {
-                guestAccessHash: tokenHash(guestAccessToken),
-                guestAccessExpiresAt: new Date(Date.now() + 30 * 86400000),
-              }
-            : {}),
-        },
-      });
-      const guestTicketUrl = guestAccessToken
-        ? this.config.get('AUTH_APP_URL', { infer: true }) +
-          '/' +
-          locale +
-          '/guest-tickets/' +
-          ticket.id +
-          '?token=' +
-          guestAccessToken
-        : undefined;
-      const emailDelivery = await this.emails.enqueueRegistrationConfirmation(
-        tx,
-        accountRegistration ? auth!.user : { email: attendeeEmail, locale },
-        {
-          title: event.title,
-          startsAt: event.startsAt,
-          timezone: event.timezone,
-          locationType: event.locationType,
-          venue: event.venue,
-          onlineUrl: event.onlineUrl,
-        },
-        ticketCredential,
-        guestTicketUrl,
-      );
-      if (accountRegistration) {
-        const arabic = locale === 'ar';
-        await tx.notification.upsert({
-          where: { dedupeKey: 'registration-confirmed:' + registration.id },
-          create: {
-            userId: auth!.user.id,
-            organizationId: event.organizationId,
-            eventId: event.id,
-            kind: 'REGISTRATION_CONFIRMED',
-            title: arabic ? 'تم تأكيد تسجيلك' : 'Registration confirmed',
-            body: arabic
-              ? 'تذكرتك ورمز QR الخاص بها جاهزان في حسابك.'
-              : 'Your ticket and check-in QR code are ready in your account.',
-            actionUrl: '/' + (arabic ? 'ar' : 'en') + '/tickets',
-            dedupeKey: 'registration-confirmed:' + registration.id,
+    return this.db
+      .$transaction(async (tx) => {
+        const current = accountRegistration
+          ? await this.auth.requireSession(tx, auth!, true)
+          : null;
+        const attendeeEmail = current ? current.user.email : normalizeEmail(input.guestEmail ?? '');
+        const attendeeName = current ? current.user.name : (input.guestName ?? '').trim();
+        if (!attendeeEmail || !attendeeName) throw formError('Guest name and email are required');
+        const locale = current
+          ? current.user.locale === 'ar'
+            ? 'ar'
+            : 'en'
+          : (input.locale ?? 'en');
+        // Match the actor -> organization -> event ordering of organizer mutations.
+        // A shared tenant lock also serializes archival without serializing separate events.
+        await tx.$queryRaw`SELECT o."id" FROM "Organization" o JOIN "Event" e ON e."organizationId" = o."id" WHERE e."slug" = ${slug} FOR SHARE OF o`;
+        await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "slug" = ${slug} FOR UPDATE`;
+        const event = await tx.event.findFirst({
+          where: {
+            slug,
+            status: 'PUBLISHED',
+            visibility: 'PUBLIC',
+            organization: { archivedAt: null },
           },
-          update: {},
+          include: { registrationForm: { include: formInclude } },
         });
-      }
-      await this.audit.write(
-        accountRegistration ? 'EVENT_REGISTERED' : 'GUEST_EVENT_REGISTERED',
-        auth?.user.id ?? null,
-        context,
-        { eventId: event.id, registrationId: registration.id },
-        tx,
-        event.organizationId,
-      );
-      return {
-        id: registration.id,
-        eventSlug: slug,
-        status: registration.status,
-        createdAt: registration.createdAt.toISOString(),
-        ticketAvailable: true,
-        emailNotificationQueued: Boolean(emailDelivery),
-        confirmationToken: guestAccessToken,
-        registrationType: accountRegistration ? 'ACCOUNT' : 'GUEST',
-      };
-    });
+        if (!event?.registrationForm || event.registrationForm.status !== 'PUBLISHED')
+          throw new NotFoundException('Registration is not available');
+        const now = new Date();
+        if (event.endsAt && event.endsAt <= now) throw formError('This event has ended');
+        if (event.registrationDeadline && event.registrationDeadline <= now)
+          throw formError('Registration has closed');
+        const existing = await tx.registration.findUnique({
+          where: { eventId_attendeeEmail: { eventId: event.id, attendeeEmail } },
+        });
+        if (existing) throw new ConflictException('You are already registered for this event');
+        if (event.capacity !== null) {
+          const count = await tx.registration.count({
+            where: { eventId: event.id, status: 'CONFIRMED' },
+          });
+          if (count >= event.capacity)
+            throw new ConflictException('This event has reached capacity');
+        }
+        const answers = this.validate(event.registrationForm.fields, input.answers);
+        const registration = await tx.registration.create({
+          data: {
+            eventId: event.id,
+            attendeeEmail,
+            attendeeName,
+            ...(accountRegistration ? { userId: auth!.user.id } : {}),
+            answers: { create: answers },
+          },
+        });
+        const ticketSecret = randomBytes(32).toString('base64url');
+        const ticketCredential = randomUUID();
+        const ticket = await tx.ticket.create({
+          data: {
+            registrationId: registration.id,
+            credential: ticketCredential,
+            tokenHash: createHash('sha256').update(ticketSecret).digest('hex'),
+            ...(guestAccessToken
+              ? {
+                  guestAccessHash: tokenHash(guestAccessToken),
+                  guestAccessExpiresAt: new Date(Date.now() + 30 * 86400000),
+                }
+              : {}),
+          },
+        });
+        const guestTicketUrl = guestAccessToken
+          ? this.config.get('AUTH_APP_URL', { infer: true }) +
+            '/' +
+            locale +
+            '/guest-tickets/' +
+            ticket.id +
+            '?token=' +
+            guestAccessToken
+          : undefined;
+        const emailDelivery = await this.emails.enqueueRegistrationConfirmation(
+          tx,
+          current ? current.user : { email: attendeeEmail, locale },
+          {
+            title: event.title,
+            startsAt: event.startsAt,
+            timezone: event.timezone,
+            locationType: event.locationType,
+            venue: event.venue,
+            onlineUrl: event.onlineUrl,
+          },
+          ticketCredential,
+          guestTicketUrl,
+        );
+        if (accountRegistration) {
+          const arabic = locale === 'ar';
+          await tx.notification.upsert({
+            where: { dedupeKey: 'registration-confirmed:' + registration.id },
+            create: {
+              userId: auth!.user.id,
+              organizationId: event.organizationId,
+              eventId: event.id,
+              kind: 'REGISTRATION_CONFIRMED',
+              title: arabic ? 'تم تأكيد تسجيلك' : 'Registration confirmed',
+              body: arabic
+                ? 'تذكرتك ورمز QR الخاص بها جاهزان في حسابك.'
+                : 'Your ticket and check-in QR code are ready in your account.',
+              actionUrl: '/' + (arabic ? 'ar' : 'en') + '/tickets',
+              dedupeKey: 'registration-confirmed:' + registration.id,
+            },
+            update: {},
+          });
+        }
+        await this.audit.write(
+          accountRegistration ? 'EVENT_REGISTERED' : 'GUEST_EVENT_REGISTERED',
+          auth?.user.id ?? null,
+          context,
+          { eventId: event.id, registrationId: registration.id },
+          tx,
+          event.organizationId,
+        );
+        return {
+          id: registration.id,
+          eventSlug: slug,
+          status: registration.status,
+          createdAt: registration.createdAt.toISOString(),
+          ticketAvailable: true,
+          emailNotificationQueued: Boolean(emailDelivery),
+          confirmationToken: guestAccessToken,
+          registrationType: accountRegistration ? 'ACCOUNT' : 'GUEST',
+        };
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+          throw new ConflictException('You are already registered for this event');
+        throw error;
+      });
   }
   async receipt(id: string, auth: AuthContext | null, token?: string) {
     const read = async (tx: Prisma.TransactionClient) => {
@@ -384,7 +364,7 @@ export class RegistrationsService {
           include: {
             event: { select: { title: true, slug: true, startsAt: true, timezone: true } },
           },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip: (page - 1) * 25,
           take: 25,
         }),
@@ -425,7 +405,7 @@ export class RegistrationsService {
           include: {
             answers: { include: { formField: { select: { key: true, label: true } } } },
           },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip: (q.page - 1) * 25,
           take: 25,
         }),

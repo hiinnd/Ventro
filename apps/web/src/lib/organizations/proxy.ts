@@ -1,3 +1,4 @@
+import { bodyBuffer } from '../http/body';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
@@ -128,24 +129,6 @@ export function organizationProxyTarget(resource: string, segments: string[], me
 }
 const failure = (status: number, message: string) =>
   NextResponse.json({ message }, { status, headers: { 'Cache-Control': 'no-store' } });
-async function bodyBuffer(request: Request, max: number) {
-  if (Number(request.headers.get('content-length')) > max) return;
-  const reader = request.body?.getReader();
-  if (!reader) return new Uint8Array();
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > max) {
-      await reader.cancel();
-      return;
-    }
-    parts.push(value);
-  }
-  return new Uint8Array(Buffer.concat(parts));
-}
 export async function proxyOrganization(
   request: Request,
   context: { params: Promise<{ path?: string[] }> },

@@ -1,6 +1,11 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { registrationFormSchema, type Locale } from '@ventro/types';
+import {
+  evaluateRegistrationAnswers,
+  registrationSchemaIssue,
+  registrationFormSchema,
+  type Locale,
+} from '@ventro/types';
 import { Button, Input } from '@ventro/ui';
 import { text } from '../../lib/marketing/site';
 import {
@@ -21,13 +26,14 @@ type Kind =
   | 'DATE'
   | 'CONSENT';
 type Field = {
+  editorId: string;
   key: string;
   label: string;
   type: Kind;
   required: boolean;
   helpText: string;
   options: string[];
-  visibilityRule?: { field: string; equals: string | boolean };
+  visibilityRule?: { field: string; equals: string | boolean | number };
 };
 const kinds: Kind[] = [
   'TEXT',
@@ -64,6 +70,7 @@ export function FormBuilder({
     if (data.data && !fields)
       setFields(
         data.data.fields.map((f) => ({
+          editorId: f.id,
           key: f.key,
           label: f.label,
           type: f.type,
@@ -76,14 +83,23 @@ export function FormBuilder({
             f.visibilityRule &&
             typeof f.visibilityRule === 'object' &&
             !Array.isArray(f.visibilityRule)
-              ? (f.visibilityRule as { field: string; equals: string | boolean })
+              ? (f.visibilityRule as { field: string; equals: string | boolean | number })
               : undefined,
         })),
       );
   }, [data.data, fields]);
   const list = fields ?? [];
+  const evaluated = evaluateRegistrationAnswers(list, answers);
   const edit = (i: number, p: Partial<Field>) =>
-    setFields(list.map((f, n) => (n === i ? { ...f, ...p } : f)));
+    setFields(
+      list.map((f, n) => {
+        const next = n === i ? { ...f, ...p } : f;
+        const rule = next.visibilityRule;
+        return p.key && rule && rule.field === list[i]?.key
+          ? { ...next, visibilityRule: { ...rule, field: p.key } }
+          : next;
+      }),
+    );
   const move = (a: number, b: number) => {
     const x = [...list],
       [item] = x.splice(a, 1);
@@ -91,16 +107,8 @@ export function FormBuilder({
     setFields(x);
   };
   async function save(publish = false) {
-    if (
-      !list.length ||
-      new Set(list.map((f) => f.key)).size !== list.length ||
-      list.some(
-        (f) =>
-          !f.label ||
-          !f.key.match(/^[a-z][a-z0-9_]*$/) ||
-          (choice.has(f.type) && !f.options.length),
-      )
-    ) {
+    if (pending || fields === null) return;
+    if (registrationSchemaIssue(list)) {
       setNotice(
         t(
           'Complete every field, use unique keys, and add options to choice fields.',
@@ -113,7 +121,7 @@ export function FormBuilder({
     try {
       await dashboardRequest(url, registrationFormSchema, {
         method: 'POST',
-        body: { fields: list },
+        body: { fields: list.map(({ editorId: _editorId, ...field }) => field) },
       });
       if (publish) await dashboardRequest(url + '/publish', registrationFormSchema, { body: {} });
       setNotice(
@@ -129,15 +137,14 @@ export function FormBuilder({
     }
   }
   function previewField(f: Field) {
-    if (f.visibilityRule && answers[f.visibilityRule.field] !== f.visibilityRule.equals)
-      return null;
+    if (!evaluated.visible.has(f.key)) return null;
     const set = (v: unknown) => setAnswers({ ...answers, [f.key]: v });
     if (f.type === 'TEXTAREA')
       return <textarea className="ui-textarea" onChange={(e) => set(e.target.value)} />;
     if (f.type === 'SELECT')
       return (
         <select onChange={(e) => set(e.target.value)}>
-          <option value="">Choose…</option>
+          <option value="">{t('Choose…', 'اختر…')}</option>
           {f.options.map((x) => (
             <option key={x}>{x}</option>
           ))}
@@ -183,7 +190,11 @@ export function FormBuilder({
                 ? 'date'
                 : 'text'
         }
-        onChange={(e) => set(e.target.value)}
+        onChange={(e) =>
+          set(
+            f.type === 'NUMBER' && e.target.value !== '' ? Number(e.target.value) : e.target.value,
+          )
+        }
       />
     );
   }
@@ -220,7 +231,7 @@ export function FormBuilder({
           {list.map((f, i) => (
             <article
               className="dash-event-card"
-              key={f.key + i}
+              key={f.editorId}
               draggable
               onDragStart={() => setDrag(i)}
               onDragOver={(e) => e.preventDefault()}
@@ -306,9 +317,23 @@ export function FormBuilder({
                   aria-label="Conditional value"
                   value={String(f.visibilityRule.equals)}
                   placeholder={t('Show when equals', 'أظهر عند المساواة')}
-                  onChange={(e) =>
-                    edit(i, { visibilityRule: { ...f.visibilityRule!, equals: e.target.value } })
-                  }
+                  onChange={(e) => {
+                    const kind = list.find(
+                      (parent) => parent.key === f.visibilityRule!.field,
+                    )?.type;
+                    const value = e.target.value;
+                    edit(i, {
+                      visibilityRule: {
+                        ...f.visibilityRule!,
+                        equals:
+                          kind === 'CONSENT' && ['true', 'false'].includes(value)
+                            ? value === 'true'
+                            : kind === 'NUMBER' && value !== ''
+                              ? Number(value)
+                              : value,
+                      },
+                    });
+                  }}
                 />
               )}
             </article>
@@ -322,7 +347,12 @@ export function FormBuilder({
             setFields([
               ...list,
               {
-                key: 'field_' + (list.length + 1),
+                editorId: crypto.randomUUID(),
+                key: (() => {
+                  let n = list.length + 1;
+                  while (list.some((f) => f.key === 'field_' + n)) n++;
+                  return 'field_' + n;
+                })(),
                 label: '',
                 type: 'TEXT',
                 required: false,
@@ -334,10 +364,10 @@ export function FormBuilder({
         >
           {t('Add field', 'إضافة حقل')}
         </Button>
-        <Button variant="outline" disabled={pending} onClick={() => void save()}>
+        <Button variant="outline" disabled={pending || fields === null} onClick={() => void save()}>
           {t('Save form schema', 'حفظ مخطط النموذج')}
         </Button>
-        <Button disabled={pending} onClick={() => void save(true)}>
+        <Button disabled={pending || fields === null} onClick={() => void save(true)}>
           {t('Publish form', 'نشر النموذج')}
         </Button>
       </div>

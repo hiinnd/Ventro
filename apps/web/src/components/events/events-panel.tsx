@@ -17,7 +17,7 @@ import {
   useDashboardData,
 } from '../dashboard/data';
 
-type Speaker = { name: string; title: string; bio: string };
+type Speaker = { id?: string; name: string; title: string; bio: string };
 type Agenda = {
   id?: string;
   title: string;
@@ -167,7 +167,9 @@ function EventBuilder({
     setEndsAt(eventLocalTime(event.endsAt, event.timezone));
     setCapacity(event.capacity?.toString() ?? '');
     setDeadline(eventLocalTime(event.registrationDeadline, event.timezone));
-    setSpeakers(event.speakers.map((x) => ({ name: x.name, title: x.title, bio: x.bio })));
+    setSpeakers(
+      event.speakers.map((x) => ({ id: x.id, name: x.name, title: x.title, bio: x.bio })),
+    );
     setSessions(
       event.sessions.map((x) => ({
         id: x.id,
@@ -194,8 +196,8 @@ function EventBuilder({
     venue,
     onlineUrl,
     timezone,
-    startsAt: startsAt ? eventInstant(startsAt, timezone) : undefined,
-    endsAt: endsAt ? eventInstant(endsAt, timezone) : undefined,
+    startsAt: startsAt ? eventInstant(startsAt, timezone) : null,
+    endsAt: endsAt ? eventInstant(endsAt, timezone) : null,
     capacity: capacity ? Number(capacity) : null,
     registrationDeadline: deadline ? eventInstant(deadline, timezone) : null,
     speakers,
@@ -216,6 +218,9 @@ function EventBuilder({
       });
       setSessions((rows) =>
         rows.map((row, index) => ({ ...row, id: persisted.sessions[index]?.id })),
+      );
+      setSpeakers((rows) =>
+        rows.map((row, index) => ({ ...row, id: persisted.speakers[index]?.id })),
       );
       if (publish) {
         if (
@@ -432,7 +437,22 @@ function EventBuilder({
                 />
                 <Button
                   variant="ghost"
-                  onClick={() => setSpeakers((rows) => rows.filter((_, i) => i !== index))}
+                  onClick={() => {
+                    setSpeakers((rows) => rows.filter((_, i) => i !== index));
+                    setSessions((rows) =>
+                      rows.map((row) => ({
+                        ...row,
+                        speakerIndex:
+                          row.speakerIndex === ''
+                            ? ''
+                            : Number(row.speakerIndex) === index
+                              ? ''
+                              : Number(row.speakerIndex) > index
+                                ? String(Number(row.speakerIndex) - 1)
+                                : row.speakerIndex,
+                      })),
+                    );
+                  }}
                 >
                   {t('Remove', 'حذف')}
                 </Button>

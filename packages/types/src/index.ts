@@ -272,6 +272,12 @@ export const registrationReceiptSchema = z.object({
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
 });
+export const registrationLookupSchema = registrationReceiptSchema.pick({
+  id: true,
+  eventSlug: true,
+  status: true,
+  registrationType: true,
+});
 export const registrationListSchema = paginatedSchema(
   z.object({
     id: z.uuid(),
@@ -323,3 +329,8 @@ export const checkInReceiptSchema = z.object({
   checkedInAt: z.iso.datetime(),
   session: z.string().optional(),
 });
+export {
+  registrationSchemaIssue,
+  evaluateRegistrationAnswers,
+  type RegistrationFieldDefinition,
+} from './registration';

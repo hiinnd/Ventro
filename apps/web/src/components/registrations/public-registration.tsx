@@ -2,7 +2,12 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { registrationFormSchema, registrationReceiptSchema, type Locale } from '@ventro/types';
+import {
+  evaluateRegistrationAnswers,
+  registrationFormSchema,
+  registrationReceiptSchema,
+  type Locale,
+} from '@ventro/types';
 import { Button, Input } from '@ventro/ui';
 import { text } from '../../lib/marketing/site';
 export function PublicRegistration({ locale, slug }: { locale: Locale; slug: string }) {
@@ -17,17 +22,26 @@ export function PublicRegistration({ locale, slug }: { locale: Locale; slug: str
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   useEffect(() => {
-    fetch('/api/registrations/events/' + slug + '/registration-form')
+    const controller = new AbortController();
+    setForm(null);
+    setAnswers({});
+    setLoading(true);
+    setMessage('');
+    fetch('/api/registrations/events/' + slug + '/registration-form', { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((x) => x && setForm(registrationFormSchema.parse(x)))
-      .catch(() =>
-        setMessage(
-          locale === 'ar'
-            ? 'تعذر تحميل التسجيل. أعد تحميل الصفحة للمحاولة.'
-            : 'Unable to load registration. Reload the page to retry.',
-        ),
-      )
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setMessage(
+            locale === 'ar'
+              ? 'تعذر تحميل التسجيل. أعد تحميل الصفحة للمحاولة.'
+              : 'Unable to load registration. Reload the page to retry.',
+          );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, [slug, locale]);
   if (!form)
     return (
@@ -37,18 +51,20 @@ export function PublicRegistration({ locale, slug }: { locale: Locale; slug: str
         </p>
       </section>
     );
-  const shown = (field: (typeof form.fields)[number]) => {
-    const rule = field.visibilityRule;
-    return (
-      !rule ||
-      typeof rule !== 'object' ||
-      Array.isArray(rule) ||
-      !('field' in rule) ||
-      answers[String(rule.field)] === ('equals' in rule ? rule.equals : undefined)
-    );
-  };
+  const evaluated = evaluateRegistrationAnswers(form.fields, answers);
+  const shown = (field: (typeof form.fields)[number]) => evaluated.visible.has(field.key);
   const set = (key: string, value: unknown) => setAnswers((a) => ({ ...a, [key]: value }));
   async function submit() {
+    if (pending) return;
+    if (Object.keys(evaluated.errors).length) {
+      setMessage(
+        t(
+          'Unable to complete registration. Check your answers or sign in.',
+          'تعذر إكمال التسجيل. راجع إجاباتك أو سجّل الدخول.',
+        ),
+      );
+      return;
+    }
     setMessage('');
     setPending(true);
     try {
@@ -56,7 +72,7 @@ export function PublicRegistration({ locale, slug }: { locale: Locale; slug: str
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Ventro-CSRF': '1' },
         body: JSON.stringify({
-          answers,
+          answers: evaluated.values,
           registrationType,
           ...(registrationType === 'GUEST' ? { guestName, guestEmail } : {}),
           locale,
@@ -236,7 +252,12 @@ export function PublicRegistration({ locale, slug }: { locale: Locale; slug: str
                         : 'text'
               }
               onChange={(e) =>
-                set(field.key, field.type === 'NUMBER' ? Number(e.target.value) : e.target.value)
+                set(
+                  field.key,
+                  field.type === 'NUMBER' && e.target.value !== ''
+                    ? Number(e.target.value)
+                    : e.target.value,
+                )
               }
             />
           )}

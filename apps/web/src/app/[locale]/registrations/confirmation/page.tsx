@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { registrationLookupSchema } from '@ventro/types';
 import { authApiUrl } from '../../../../lib/auth/server';
 import { authCookieHeader } from '../../../../lib/auth/routes';
 export default async function Page({
@@ -29,36 +30,57 @@ export default async function Page({
   });
   if (receipt.status === 403 || receipt.status === 404) notFound();
   if (!receipt.ok) throw new Error('Registration temporarily unavailable');
-  const record = await receipt.json();
-  if (record.status !== 'CONFIRMED') notFound();
+  const record = registrationLookupSchema.parse(await receipt.json());
+  const cancelled = record.status === 'CANCELLED';
   const event = record.eventSlug as string;
   const guest = record.registrationType === 'GUEST';
   const eventSlug = event && /^[a-z0-9-]{1,120}$/.test(event) ? event : undefined;
   return (
     <main className="container py-20">
       <p className="dash-eyebrow">VENTRO / REGISTRATION</p>
-      <h1>{ar ? 'تم تأكيد تسجيلك' : 'Your registration is confirmed'}</h1>
+      <h1>
+        {cancelled
+          ? ar
+            ? 'أُلغي تسجيلك'
+            : 'Your registration is cancelled'
+          : ar
+            ? 'تم تأكيد تسجيلك'
+            : 'Your registration is confirmed'}
+      </h1>
       <p>
         {ar ? 'احتفظ برقم التأكيد للرجوع إليه: ' : 'Keep this confirmation reference: '}
         <code>{id ?? '—'}</code>
       </p>
       <p>
-        {email === '1'
-          ? guest
-            ? ar
-              ? 'تمت جدولة رسالة التذكرة ورمز QR لبريدك الإلكتروني. احتفظ بالرسالة عند وصولها لإبراز الرمز عند الدخول.'
-              : 'Your ticket email and QR code are queued for delivery. Keep the message when it arrives to present the code at check-in.'
+        {cancelled
+          ? ar
+            ? 'أُلغي هذا التسجيل. لا يمكن استخدام تذكرته للدخول.'
+            : 'This registration is cancelled. Its ticket cannot be used for entry.'
+          : email === '1'
+            ? guest
+              ? ar
+                ? 'تمت جدولة رسالة التذكرة ورمز QR لبريدك الإلكتروني. احتفظ بالرسالة عند وصولها لإبراز الرمز عند الدخول.'
+                : 'Your ticket email and QR code are queued for delivery. Keep the message when it arrives to present the code at check-in.'
+              : ar
+                ? 'تمت جدولة رسالة التأكيد لبريد حسابك. يمكنك أيضًا عرض تذكرتك من تذاكري.'
+                : 'Your confirmation email is queued for delivery. You can also view your ticket in My tickets.'
             : ar
-              ? 'تمت جدولة رسالة التأكيد لبريد حسابك. يمكنك أيضًا عرض تذكرتك من تذاكري.'
-              : 'Your confirmation email is queued for delivery. You can also view your ticket in My tickets.'
-          : ar
-            ? 'تذكرتك جاهزة الآن في حسابك ضمن تذاكري.'
-            : 'Your ticket is now ready in your account under My tickets.'}
+              ? 'تذكرتك جاهزة الآن في حسابك ضمن تذاكري.'
+              : 'Your ticket is now ready in your account under My tickets.'}
       </p>
       <div className="flex flex-wrap gap-3">
         {guest ? (
-          <Link className="ui-button" href={'/' + locale + '/events/' + (eventSlug ?? '')}>
-            {ar ? 'العودة إلى الفعالية' : 'Return to event'}
+          <Link
+            className="ui-button"
+            href={'/' + locale + '/events' + (cancelled ? '' : '/' + (eventSlug ?? ''))}
+          >
+            {cancelled
+              ? ar
+                ? 'استكشف الفعاليات'
+                : 'Explore events'
+              : ar
+                ? 'العودة إلى الفعالية'
+                : 'Return to event'}
           </Link>
         ) : (
           <Link className="ui-button" href={'/' + locale + '/tickets'}>
