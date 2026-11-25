@@ -1,150 +1,77 @@
-import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+﻿import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PinoLogger } from 'nestjs-pino';
 import { createTransport, type Transporter } from 'nodemailer';
+import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 import { Queue, Worker } from 'bullmq';
-import { toDataURL } from 'qrcode';
+import { toBuffer } from 'qrcode';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import sharp from 'sharp';
 import { z } from 'zod';
 import { PrismaService } from '../database/prisma.service';
-import type { EmailKind, Prisma } from '../generated/prisma/client';
+import type { EmailKind, EmailOutbox, Prisma } from '../generated/prisma/client';
 import type { Environment } from '../config/environment';
 import { RedisService } from '../redis/redis.service';
-import { decryptPayload, encryptPayload } from './crypto';
+import { decryptPayload, encryptPayload, randomToken, tokenHash } from './crypto';
+import { emailPayloadSchema, renderTransactionalEmail, type EmailPayload } from './email.templates';
 
-const payloadSchema = z.object({
-  to: z.email(),
-  locale: z.enum(['en', 'ar']),
-  link: z.string().url().optional(),
-  organizationName: z.string().max(120).optional(),
-  event: z
-    .object({
-      title: z.string().min(1).max(180),
-      startsAt: z.string().datetime().nullable(),
-      timezone: z.string().min(1).max(80),
-      locationType: z.enum(['VENUE', 'ONLINE']),
-      venue: z.string().max(300),
-      onlineUrl: z.string().max(500),
-      credential: z.uuid(),
-      ticketUrl: z.string().url().optional(),
-    })
-    .optional(),
+const MAX_ATTEMPTS = 8;
+const LEASE_MS = 60000;
+const retryDelay = (attempt: number) => Math.min(300000, 2000 * 2 ** (attempt - 1));
+const guestSecretSchema = z.object({
+  ticketId: z.uuid(),
+  token: z.string().regex(/^[a-f0-9]{64}$/),
 });
-
-type EventEmail = NonNullable<z.infer<typeof payloadSchema>['event']>;
-
-const escapeHtml = (value: string) =>
-  value.replace(
-    /[&<>'"]/g,
-    (character) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]!,
-  );
-
-function eventDate(event: EventEmail, locale: 'en' | 'ar') {
-  if (!event.startsAt) return locale === 'ar' ? 'سيُعلن الموعد لاحقًا' : 'Date to be announced';
-  return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-JO' : 'en-JO', {
-    dateStyle: 'full',
-    timeStyle: 'short',
-    timeZone: event.timezone,
-  }).format(new Date(event.startsAt));
+export function emailFailureCode(error: unknown) {
+  const failure = error as { code?: unknown; responseCode?: unknown } | null;
+  if (
+    typeof failure?.responseCode === 'number' &&
+    failure.responseCode >= 400 &&
+    failure.responseCode < 600
+  )
+    return 'SMTP_' + failure.responseCode;
+  return typeof failure?.code === 'string' &&
+    [
+      'ECONNREFUSED',
+      'ETIMEDOUT',
+      'EAUTH',
+      'ECONNECTION',
+      'EPROTOCOL',
+      'ESOCKET',
+      'ERESPONSE',
+      'EENVELOPE',
+      'EMESSAGE',
+    ].includes(failure.code)
+    ? failure.code
+    : 'DELIVERY_ERROR';
+}
+export function smtpAcceptance(info: SMTPTransport.SentMessageInfo, recipient: string) {
+  const address = (value: string | { address: string }) =>
+    (typeof value === 'string' ? value : value.address).toLowerCase();
+  if (
+    !info.accepted?.some((value) => address(value) === recipient.toLowerCase()) ||
+    info.rejected?.some((value) => address(value) === recipient.toLowerCase()) ||
+    !/^2\d\d(?:\s|$)/.test(info.response ?? '')
+  )
+    throw new Error('SMTP recipient acceptance was not established');
+  return {
+    providerMessageId: String(info.messageId).slice(0, 320),
+    providerResponseCode: info.response.slice(0, 3),
+  };
 }
 
-function ticketEmailHtml(event: EventEmail, locale: 'en' | 'ar') {
-  const arabic = locale === 'ar';
-  const location =
-    event.locationType === 'ONLINE'
-      ? arabic
-        ? 'فعالية عبر الإنترنت'
-        : 'Online event'
-      : event.venue || (arabic ? 'سيُعلن المكان لاحقًا' : 'Venue to be announced');
-  const copy = arabic
-    ? {
-        preheader: 'تم تأكيد تسجيلك وتذكرتك جاهزة.',
-        heading: 'تم تأكيد تسجيلك',
-        introduction: 'تذكرتك جاهزة الآن في حسابك. اعرض رمز QR عند تسجيل الدخول إلى الفعالية.',
-        event: 'الفعالية',
-        date: 'الموعد',
-        location: 'المكان',
-        cta: 'عرض تذكرتي',
-        qr: 'رمز الدخول الخاص بك',
-        safety: 'يحمل رمز QR معرّف تذكرة مبهم فقط. لا تشاركه علنًا.',
-      }
-    : {
-        preheader: 'Your registration is confirmed and your ticket is ready.',
-        heading: 'Your registration is confirmed',
-        introduction:
-          'Your ticket is now available in your account. Show the QR code at event check-in.',
-        event: 'Event',
-        date: 'Date and time',
-        location: 'Location',
-        cta: 'View my ticket',
-        qr: 'Your check-in QR code',
-        safety: 'This QR code contains only an opaque ticket credential. Do not share it publicly.',
-      };
-  const direction = arabic ? 'rtl' : 'ltr';
-  return `<!doctype html>
-<html lang="${locale}" dir="${direction}">
-  <body style="margin:0;background:#f6f7fb;color:#101b35;font-family:Arial,sans-serif;">
-    <span style="display:none!important;visibility:hidden;opacity:0;overflow:hidden;height:0;width:0;">${escapeHtml(copy.preheader)}</span>
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:32px 12px;background:#f6f7fb;"><tr><td align="center">
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:20px;overflow:hidden;box-shadow:0 12px 30px rgba(16,27,53,.10);">
-        <tr><td style="padding:28px 32px;background:#101b35;color:#f6f7fb;"><strong style="font-size:22px;letter-spacing:1px;">VENTRO</strong><br><span style="font-size:12px;color:#9b8cff;">Every Event. Beyond the Moment.</span></td></tr>
-        <tr><td style="padding:32px;">
-          <h1 style="margin:0 0 12px;font-size:28px;line-height:1.3;color:#101b35;">${escapeHtml(copy.heading)}</h1>
-          <p style="margin:0 0 24px;line-height:1.7;color:#252b42;">${escapeHtml(copy.introduction)}</p>
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e3e5ee;border-radius:14px;background:#f6f7fb;"><tr><td style="padding:20px;">
-            <p style="margin:0 0 6px;font-size:12px;font-weight:bold;color:#70778d;">${escapeHtml(copy.event)}</p><p style="margin:0 0 18px;font-size:19px;font-weight:bold;color:#101b35;">${escapeHtml(event.title)}</p>
-            <p style="margin:0 0 6px;font-size:12px;font-weight:bold;color:#70778d;">${escapeHtml(copy.date)}</p><p style="margin:0 0 18px;line-height:1.5;color:#252b42;">${escapeHtml(eventDate(event, locale))}</p>
-            <p style="margin:0 0 6px;font-size:12px;font-weight:bold;color:#70778d;">${escapeHtml(copy.location)}</p><p style="margin:0;color:#252b42;">${escapeHtml(location)}</p>
-          </td></tr></table>
-          <div style="padding:28px 0 18px;text-align:center;"><p style="margin:0 0 10px;font-weight:bold;color:#101b35;">${escapeHtml(copy.qr)}</p><img src="cid:ventro-ticket-qr" width="220" height="220" alt="${escapeHtml(copy.qr)}" style="display:block;margin:0 auto;border:12px solid #ffffff;border-radius:12px;background:#ffffff;"></div>
-          <p style="margin:0 0 24px;text-align:center;font-size:13px;line-height:1.6;color:#70778d;">${escapeHtml(copy.safety)}</p>
-          ${event.ticketUrl ? `<div style="text-align:center;"><a href="${escapeHtml(event.ticketUrl)}" style="display:inline-block;padding:14px 22px;border-radius:10px;background:#5ce1c6;color:#101b35;font-weight:bold;text-decoration:none;">${escapeHtml(copy.cta)}</a></div>` : ''}
-        </td></tr>
-      </table>
-    </td></tr></table>
-  </body>
-</html>`;
-}
-
-function ticketEmailText(
-  event: EventEmail,
-  locale: 'en' | 'ar',
-  subject: string,
-  instructions: string,
-) {
-  const arabic = locale === 'ar';
-  const location =
-    event.locationType === 'ONLINE'
-      ? arabic
-        ? 'فعالية عبر الإنترنت'
-        : 'Online event'
-      : event.venue || (arabic ? 'سيُعلن المكان لاحقًا' : 'Venue to be announced');
-  return [
-    'VENTRO — Every Event. Beyond the Moment.',
-    '',
-    subject,
-    instructions,
-    '',
-    (arabic ? 'الفعالية: ' : 'Event: ') + event.title,
-    (arabic ? 'الموعد: ' : 'Date and time: ') + eventDate(event, locale),
-    (arabic ? 'المكان: ' : 'Location: ') + location,
-    '',
-    ...(event.ticketUrl ? [event.ticketUrl, ''] : []),
-    '',
-    arabic
-      ? 'رمز QR خاص بتذكرتك. لا تشاركه علنًا.'
-      : 'Your QR code belongs to your ticket. Do not share it publicly.',
-  ].join('\n');
-}
 @Injectable()
 export class EmailService implements OnModuleInit, OnModuleDestroy {
-  private readonly transport: Transporter;
+  private readonly transport: Transporter<SMTPTransport.SentMessageInfo>;
   private timer?: ReturnType<typeof setInterval>;
   private pending?: Promise<void>;
   private queue?: Queue<{ deliveryId: string }>;
   private worker?: Worker<{ deliveryId: string }>;
   private ticks = 0;
   private stopping = false;
+  private logo?: Promise<Buffer>;
   constructor(
     private readonly db: PrismaService,
     private readonly config: ConfigService<Environment, true>,
@@ -165,47 +92,39 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
       connectionTimeout: 5000,
       greetingTimeout: 5000,
       socketTimeout: 10000,
+      disableFileAccess: true,
+      disableUrlAccess: true,
     });
+  }
+  private secret() {
+    return this.config.get('AUTH_SECRET', { infer: true });
+  }
+  private appUrl(locale: string, path: string) {
+    return this.config.get('AUTH_APP_URL', { infer: true }) + '/' + locale + path;
   }
   enqueue(
     tx: Prisma.TransactionClient,
-    user: { id: string; email: string; locale: string },
+    user: { id: string; email: string; locale: string; name?: string },
     kind: EmailKind,
     expiresAt: Date,
     link?: string,
-    tokenHash?: string,
+    hash?: string,
   ) {
     return tx.emailOutbox.create({
       data: {
         userId: user.id,
         kind,
         expiresAt,
-        tokenHash,
-        encryptedPayload: encryptPayload(this.config.get('AUTH_SECRET', { infer: true }), {
+        tokenHash: hash,
+        ...(hash ? { dedupeKey: kind + ':' + hash } : {}),
+        encryptedPayload: encryptPayload(this.secret(), {
           to: user.email,
+          participantName: user.name,
           locale: user.locale === 'ar' ? 'ar' : 'en',
           link,
         }),
       },
     });
-  }
-  onModuleInit() {
-    const connection = this.redis.bullConnection();
-    this.queue = new Queue('transactional-email', { connection });
-    this.worker = new Worker('transactional-email', (job) => this.work(job.data.deliveryId), {
-      connection: this.redis.bullConnection(),
-      concurrency: 4,
-    });
-    this.timer = setInterval(() => {
-      if (!this.pending && !this.stopping) {
-        this.pending = this.dispatch()
-          .catch(() => this.logger.warn('Email outbox temporarily unavailable'))
-          .finally(() => {
-            this.pending = undefined;
-          });
-      }
-    }, 2000);
-    this.timer.unref();
   }
   enqueueInvitation(
     tx: Prisma.TransactionClient,
@@ -218,8 +137,9 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
         invitationId: invitation.id,
         kind: 'ORGANIZATION_INVITE',
         tokenHash: invitation.tokenHash,
+        dedupeKey: 'invitation:' + invitation.tokenHash,
         expiresAt: invitation.expiresAt,
-        encryptedPayload: encryptPayload(this.config.get('AUTH_SECRET', { infer: true }), {
+        encryptedPayload: encryptPayload(this.secret(), {
           to: invitation.email,
           locale: organization.locale === 'ar' ? 'ar' : 'en',
           link,
@@ -228,57 +148,228 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
       },
     });
   }
-  async enqueueRegistrationConfirmation(
+  enqueueRegistrationConfirmation(tx: Prisma.TransactionClient, registrationId: string) {
+    return this.enqueueParticipant(
+      tx,
+      registrationId,
+      'EVENT_NOTIFICATION',
+      'registration-confirmed:' + registrationId,
+    );
+  }
+  enqueueCertificate(tx: Prisma.TransactionClient, registrationId: string, certificateId: string) {
+    return this.enqueueParticipant(
+      tx,
+      registrationId,
+      'CERTIFICATE_NOTIFICATION',
+      'certificate:' + certificateId,
+      certificateId,
+    );
+  }
+  async enqueueCampaign(
     tx: Prisma.TransactionClient,
-    recipient: { id: string; email: string; locale: string } | { email: string; locale: string },
-    event: {
-      title: string;
-      startsAt: Date | null;
-      timezone: string;
-      locationType: 'VENUE' | 'ONLINE';
-      venue: string;
-      onlineUrl: string;
-    },
-    credential: string,
-    guestTicketUrl?: string,
+    eventId: string,
+    kind: 'EVENT_UPDATED' | 'EVENT_CANCELLED',
+    revision: string,
   ) {
-    const accountRecipient = 'id' in recipient;
-    if (accountRecipient) {
-      const preference = await tx.notificationPreference.upsert({
-        where: { userId: recipient.id },
-        create: { userId: recipient.id },
-        update: {},
-        select: { registrationEmail: true },
-      });
-      if (!preference.registrationEmail) return null;
-    }
-    const locale = recipient.locale === 'ar' ? 'ar' : 'en';
-    const ticketUrl = accountRecipient
-      ? this.config.get('AUTH_APP_URL', { infer: true }) + '/' + locale + '/tickets'
-      : guestTicketUrl;
-    return tx.emailOutbox.create({
-      data: {
-        ...(accountRecipient ? { userId: recipient.id } : {}),
-        kind: 'EVENT_NOTIFICATION',
-        // The email contains no bearer credential. The outbox expiry bounds retry retention only.
-        expiresAt: new Date(Date.now() + 7 * 86400000),
-        encryptedPayload: encryptPayload(this.config.get('AUTH_SECRET', { infer: true }), {
-          to: recipient.email,
-          locale,
-          link: ticketUrl,
-          event: {
-            title: event.title,
-            startsAt: event.startsAt?.toISOString() ?? null,
-            timezone: event.timezone,
-            locationType: event.locationType,
-            venue: event.venue,
-            onlineUrl: event.onlineUrl,
-            credential,
-            ticketUrl,
-          },
-        }),
+    const dedupeKey = kind + ':' + eventId + ':' + revision;
+    // NOW() is the transaction start, which can precede a tenant-lock wait.
+    // Capture the audience after the mutation so earlier committed attendees are included.
+    const [clock] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS "now"`;
+    return tx.emailCampaign.upsert({
+      where: { dedupeKey },
+      create: { dedupeKey, eventId, kind, createdAt: clock!.now },
+      update: {},
+    });
+  }
+  private async participantPayload(
+    tx: Prisma.TransactionClient,
+    registrationId: string,
+    kind: EmailKind,
+    certificateId?: string | null,
+  ) {
+    const registration = await tx.registration.findUnique({
+      where: { id: registrationId },
+      include: {
+        ticket: true,
+        user: { include: { notificationPreferences: true } },
+        event: { include: { organization: true } },
       },
     });
+    if (
+      !registration ||
+      registration.event.organization.archivedAt ||
+      (registration.user && registration.user.status !== 'ACTIVE')
+    )
+      return null;
+    const { event, ticket, user } = registration;
+    const cancellation = kind === 'EVENT_CANCELLED';
+    const certificateNotice = kind === 'CERTIFICATE_NOTIFICATION';
+    if (
+      cancellation
+        ? event.status !== 'CANCELLED'
+        : registration.status !== 'CONFIRMED' ||
+          event.status === 'CANCELLED' ||
+          (!certificateNotice && (event.status !== 'PUBLISHED' || !ticket || ticket.revokedAt))
+    )
+      return null;
+    const preference = user?.notificationPreferences;
+    const emailEnabled = !(
+      user &&
+      (kind === 'EVENT_NOTIFICATION'
+        ? preference?.registrationEmail === false
+        : certificateNotice
+          ? preference?.certificateEmail === false
+          : preference?.eventEmail === false)
+    );
+    if (kind === 'EVENT_REMINDER' && (!event.startsAt || event.startsAt <= new Date())) return null;
+    const locale = (user?.locale ?? registration.locale) === 'ar' ? 'ar' : 'en';
+    // Reissue only expired guest capabilities. Keep every still-valid original link intact.
+    // Compare-and-swap prevents simultaneous reminder/update workers from rotating twice.
+    if (
+      !user &&
+      !cancellation &&
+      !certificateNotice &&
+      ticket &&
+      ticket.guestAccessExpiresAt &&
+      ticket.guestAccessExpiresAt <= new Date()
+    ) {
+      const token = randomToken();
+      await tx.ticket.updateMany({
+        where: {
+          id: ticket.id,
+          guestAccessHash: ticket.guestAccessHash,
+          guestAccessExpiresAt: { lte: new Date() },
+          revokedAt: null,
+          registration: { userId: null },
+        },
+        data: {
+          guestAccessHash: tokenHash(token),
+          guestAccessExpiresAt: new Date(Date.now() + 30 * 86400000),
+          guestAccessEncrypted: encryptPayload(this.secret(), { ticketId: ticket.id, token }),
+        },
+      });
+      const refreshed = await tx.ticket.findUniqueOrThrow({ where: { id: ticket.id } });
+      Object.assign(ticket, refreshed);
+    }
+    let link: string | undefined;
+    if (certificateNotice) {
+      const certificate = await tx.certificate.findFirst({
+        where: { id: certificateId ?? '', registrationId, status: 'GENERATED', revokedAt: null },
+        select: { verificationId: true },
+      });
+      if (!certificate) return null;
+      link = this.appUrl(locale, '/certificates/verify/' + certificate.verificationId);
+    } else if (user) {
+      link = this.appUrl(locale, cancellation ? '/registrations' : '/tickets');
+    } else if (
+      !cancellation &&
+      ticket?.guestAccessEncrypted &&
+      ticket.guestAccessExpiresAt &&
+      ticket.guestAccessExpiresAt > new Date()
+    ) {
+      const saved = guestSecretSchema.parse(
+        decryptPayload(this.secret(), ticket.guestAccessEncrypted),
+      );
+      if (saved.ticketId !== ticket.id || tokenHash(saved.token) !== ticket.guestAccessHash)
+        throw new Error('Invalid encrypted ticket access');
+      link = this.appUrl(locale, '/guest-tickets/' + ticket.id + '?token=' + saved.token);
+    }
+    const contact = z.email().safeParse(event.organization.contactEmail);
+    const payload: EmailPayload = {
+      to: registration.attendeeEmail,
+      participantName: registration.attendeeName,
+      locale,
+      link,
+      event: {
+        title: event.title,
+        startsAt: event.startsAt?.toISOString() ?? null,
+        timezone: event.timezone,
+        locationType: event.locationType,
+        venue: event.venue,
+        onlineUrl: event.onlineUrl,
+        organizerName: event.organization.name,
+        ...(contact.success ? { supportEmail: contact.data } : {}),
+        ticketId: ticket?.id,
+        ...(!cancellation && !certificateNotice && ticket && !ticket.revokedAt
+          ? { credential: ticket.credential, ticketUrl: link }
+          : {}),
+      },
+    };
+    return { payload, userId: user?.id, event, registration, emailEnabled };
+  }
+  private async enqueueParticipant(
+    tx: Prisma.TransactionClient,
+    registrationId: string,
+    kind: EmailKind,
+    dedupeKey: string,
+    certificateId?: string,
+    expiresAt = new Date(Date.now() + 7 * 86400000),
+  ) {
+    const content = await this.participantPayload(tx, registrationId, kind, certificateId);
+    if (!content) return null;
+    if (content.userId && kind !== 'EVENT_NOTIFICATION') {
+      const notificationKind =
+        kind === 'CERTIFICATE_NOTIFICATION'
+          ? 'CERTIFICATE_ISSUED'
+          : kind === 'EVENT_REMINDER'
+            ? 'EVENT_REMINDER'
+            : kind === 'EVENT_CANCELLED'
+              ? 'EVENT_CANCELLED'
+              : 'EVENT_UPDATED';
+      const rendered = renderTransactionalEmail(
+        kind,
+        content.payload,
+        this.config.get('SMTP_FROM', { infer: true }),
+        { qr: false, cover: false },
+      );
+      await tx.notification.upsert({
+        where: { dedupeKey },
+        update: {},
+        create: {
+          dedupeKey,
+          userId: content.userId,
+          organizationId: content.event.organizationId,
+          eventId: content.event.id,
+          kind: notificationKind,
+          title: rendered.subject,
+          body: content.event.title,
+          actionUrl: content.payload.link ? new URL(content.payload.link).pathname : '',
+        },
+      });
+    }
+    if (!content.emailEnabled) return null;
+    return tx.emailOutbox.upsert({
+      where: { dedupeKey },
+      update: {},
+      create: {
+        dedupeKey,
+        registrationId,
+        certificateId,
+        userId: content.userId,
+        kind,
+        expiresAt,
+        encryptedPayload: encryptPayload(this.secret(), content.payload),
+      },
+    });
+  }
+  onModuleInit() {
+    const name = 'transactional-email-' + this.config.get('AUTH_RATE_NAMESPACE', { infer: true });
+    this.queue = new Queue(name, { connection: this.redis.bullConnection() });
+    this.worker = new Worker(name, (job) => this.work(job.data.deliveryId), {
+      connection: this.redis.bullConnection(),
+      concurrency: 4,
+    });
+    this.queue.on('error', () => this.logger.warn('Email queue unavailable'));
+    this.worker.on('error', () => this.logger.warn('Email worker unavailable'));
+    this.timer = setInterval(() => {
+      if (!this.pending && !this.stopping)
+        this.pending = this.dispatch()
+          .catch(() => this.logger.warn('Email outbox temporarily unavailable'))
+          .finally(() => {
+            this.pending = undefined;
+          });
+    }, 2000);
+    this.timer.unref();
   }
   async onModuleDestroy() {
     this.stopping = true;
@@ -287,18 +378,114 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
     await Promise.all([this.worker?.close(), this.queue?.close()]);
     this.transport.close();
   }
+  private async reminders() {
+    const now = new Date();
+    const until = new Date(
+      now.getTime() + this.config.get('EMAIL_REMINDER_HOURS', { infer: true }) * 3600000,
+    );
+    // Exclude existing intents before LIMIT so earlier events cannot starve later events.
+    const events = await this.db.$queryRaw<Array<{ id: string; startsAt: Date }>>`
+      SELECT e."id", e."startsAt" FROM "Event" e JOIN "Organization" o ON o."id" = e."organizationId"
+      WHERE e."status" = 'PUBLISHED' AND o."archivedAt" IS NULL AND e."startsAt" > ${now} AND e."startsAt" <= ${until}
+      AND NOT EXISTS (SELECT 1 FROM "EmailCampaign" c WHERE c."eventId" = e."id" AND c."kind" = 'EVENT_REMINDER' AND c."scheduledStart" = e."startsAt")
+      ORDER BY e."startsAt", e."id" LIMIT 50`;
+    for (const event of events) {
+      const dedupeKey = 'reminder:' + event.id + ':' + event.startsAt!.toISOString();
+      await this.db.emailCampaign.upsert({
+        where: { dedupeKey },
+        update: {},
+        create: {
+          dedupeKey,
+          eventId: event.id,
+          kind: 'EVENT_REMINDER',
+          scheduledStart: event.startsAt,
+        },
+      });
+    }
+  }
+  private async fanOut() {
+    await this.db.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        Array<{ id: string }>
+      >`SELECT "id" FROM "EmailCampaign" WHERE "completedAt" IS NULL ORDER BY "createdAt", "id" LIMIT 1 FOR UPDATE SKIP LOCKED`;
+      if (!rows[0]) return;
+      const campaign = await tx.emailCampaign.findUniqueOrThrow({
+        where: { id: rows[0].id },
+        include: { event: true },
+      });
+      if (
+        campaign.kind === 'EVENT_REMINDER' &&
+        (!campaign.event.startsAt ||
+          campaign.event.startsAt <= new Date() ||
+          campaign.event.startsAt.getTime() !== campaign.scheduledStart?.getTime())
+      ) {
+        await tx.emailCampaign.update({
+          where: { id: campaign.id },
+          data: { completedAt: new Date() },
+        });
+        return;
+      }
+      const recipients = await tx.registration.findMany({
+        where: {
+          eventId: campaign.eventId,
+          createdAt: { lte: campaign.createdAt },
+          ...(campaign.cursorRegistrationId ? { id: { gt: campaign.cursorRegistrationId } } : {}),
+          ...(campaign.kind === 'EVENT_CANCELLED' ? {} : { status: 'CONFIRMED' }),
+        },
+        orderBy: { id: 'asc' },
+        take: 10,
+        select: { id: true },
+      });
+      for (const recipient of recipients)
+        await this.enqueueParticipant(
+          tx,
+          recipient.id,
+          campaign.kind,
+          'campaign:' + campaign.id + ':' + recipient.id,
+          undefined,
+          campaign.kind === 'EVENT_REMINDER'
+            ? campaign.scheduledStart!
+            : new Date(campaign.createdAt.getTime() + 7 * 86400000),
+        );
+      await tx.emailCampaign.update({
+        where: { id: campaign.id },
+        data: {
+          cursorRegistrationId: recipients.at(-1)?.id ?? campaign.cursorRegistrationId,
+          ...(recipients.length < 10 ? { completedAt: new Date() } : {}),
+        },
+      });
+    });
+  }
   private async dispatch() {
-    if (this.ticks++ % 1800 === 0) await this.cleanup();
+    const tick = this.ticks++;
+    if (tick % 1800 === 0) await this.cleanup();
+    if (tick % 30 === 0) await this.reminders();
+    await this.fanOut();
+    await this.db.emailOutbox.updateMany({
+      where: {
+        status: 'PROCESSING',
+        leaseUntil: { lt: new Date() },
+        attempts: { gte: MAX_ATTEMPTS },
+      },
+      data: {
+        status: 'FAILED',
+        leaseUntil: null,
+        leaseToken: null,
+        lastFailureCode: 'LEASE_EXHAUSTED',
+        encryptedPayload: '',
+      },
+    });
     const due = await this.db.emailOutbox.findMany({
       where: {
         expiresAt: { gt: new Date() },
+        attempts: { lt: MAX_ATTEMPTS },
         OR: [
           { status: 'PENDING', nextAttemptAt: { lte: new Date() } },
           { status: 'PROCESSING', leaseUntil: { lt: new Date() } },
         ],
       },
       select: { id: true },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: 50,
     });
     await Promise.all(
@@ -308,165 +495,229 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
           { deliveryId: delivery.id },
           {
             jobId: 'email-' + delivery.id,
-            attempts: 8,
+            attempts: MAX_ATTEMPTS,
             backoff: { type: 'exponential', delay: 2000 },
             removeOnComplete: true,
-            removeOnFail: false,
+            removeOnFail: true,
           },
         ),
       ),
     );
   }
+  private async cancel(claimed: EmailOutbox) {
+    await this.db.emailOutbox.updateMany({
+      where: { id: claimed.id, status: 'PROCESSING', leaseToken: claimed.leaseToken },
+      data: { status: 'CANCELLED', encryptedPayload: '', leaseUntil: null, leaseToken: null },
+    });
+  }
+  private async validToken(claimed: EmailOutbox) {
+    if (!claimed.tokenHash) return true;
+    const token =
+      claimed.kind === 'ORGANIZATION_INVITE'
+        ? await this.db.organizationInvitation.findFirst({
+            where: {
+              tokenHash: claimed.tokenHash,
+              status: 'PENDING',
+              organization: { archivedAt: null },
+            },
+          })
+        : claimed.kind === 'VERIFY_EMAIL'
+          ? await this.db.emailVerificationToken.findUnique({
+              where: { tokenHash: claimed.tokenHash },
+            })
+          : await this.db.passwordResetToken.findUnique({
+              where: { tokenHash: claimed.tokenHash },
+            });
+    return Boolean(token && !('usedAt' in token && token.usedAt) && token.expiresAt > new Date());
+  }
   private async work(deliveryId: string) {
-    // Lease outside the network operation. SKIP LOCKED supports multiple API processes.
     const claimed = await this.db.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<
         Array<{ id: string }>
-      >`SELECT "id" FROM "EmailOutbox" WHERE "id" = ${deliveryId}::uuid AND "expiresAt" > NOW() AND ("status" = 'PENDING' OR ("status" = 'PROCESSING' AND "leaseUntil" < NOW())) FOR UPDATE SKIP LOCKED`;
+      >`SELECT "id" FROM "EmailOutbox" WHERE "id" = ${deliveryId}::uuid AND "expiresAt" > NOW() AND "attempts" < ${MAX_ATTEMPTS} AND (("status" = 'PENDING' AND "nextAttemptAt" <= NOW()) OR ("status" = 'PROCESSING' AND "leaseUntil" < NOW())) FOR UPDATE SKIP LOCKED`;
       if (!rows[0]) return null;
       return tx.emailOutbox.update({
         where: { id: rows[0].id },
         data: {
           status: 'PROCESSING',
           attempts: { increment: 1 },
-          leaseUntil: new Date(Date.now() + 60000),
+          leaseToken: randomUUID(),
+          leaseUntil: new Date(Date.now() + LEASE_MS),
         },
       });
     });
     if (!claimed) return;
-    try {
-      const payload = payloadSchema.parse(
-        decryptPayload(this.config.get('AUTH_SECRET', { infer: true }), claimed.encryptedPayload),
-      );
-      if (claimed.tokenHash) {
-        const token =
-          claimed.kind === 'ORGANIZATION_INVITE'
-            ? await this.db.organizationInvitation.findFirst({
-                where: {
-                  tokenHash: claimed.tokenHash,
-                  status: 'PENDING',
-                  organization: { archivedAt: null },
-                },
-              })
-            : claimed.kind === 'VERIFY_EMAIL'
-              ? await this.db.emailVerificationToken.findUnique({
-                  where: { tokenHash: claimed.tokenHash },
-                })
-              : await this.db.passwordResetToken.findUnique({
-                  where: { tokenHash: claimed.tokenHash },
-                });
-        if (!token || ('usedAt' in token && token.usedAt) || token.expiresAt <= new Date()) {
-          await this.db.emailOutbox.update({
-            where: { id: claimed.id },
-            data: { status: 'CANCELLED', encryptedPayload: '', leaseUntil: null },
+    let heartbeat: Promise<unknown> | undefined;
+    const timer = setInterval(() => {
+      if (!heartbeat)
+        heartbeat = this.db.emailOutbox
+          .updateMany({
+            where: {
+              id: claimed.id,
+              status: 'PROCESSING',
+              leaseToken: claimed.leaseToken,
+              leaseUntil: { gt: new Date() },
+            },
+            data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
+          })
+          .catch(() => this.logger.warn({ deliveryId: claimed.id }, 'Email lease renewal failed'))
+          .finally(() => {
+            heartbeat = undefined;
           });
+    }, 15000);
+    timer.unref();
+    try {
+      let payload = emailPayloadSchema.parse(
+        decryptPayload(this.secret(), claimed.encryptedPayload),
+      );
+      if (!(await this.validToken(claimed))) {
+        await this.cancel(claimed);
+        return;
+      }
+      if (claimed.userId) {
+        const user = await this.db.user.findUnique({
+          where: { id: claimed.userId },
+          select: { status: true, email: true },
+        });
+        if (!user || user.status !== 'ACTIVE' || user.email !== payload.to) {
+          await this.cancel(claimed);
           return;
         }
       }
-      const arabic = payload.locale === 'ar';
-      const subject =
-        claimed.kind === 'ORGANIZATION_INVITE'
-          ? arabic
-            ? 'دعوة إلى فريق VENTRO'
-            : 'Your VENTRO team invitation'
-          : claimed.kind === 'VERIFY_EMAIL'
-            ? arabic
-              ? 'تأكيد بريدك في VENTRO'
-              : 'Verify your VENTRO email'
-            : claimed.kind === 'PASSWORD_RESET'
-              ? arabic
-                ? 'إعادة تعيين كلمة مرور VENTRO'
-                : 'Reset your VENTRO password'
-              : claimed.kind === 'EVENT_NOTIFICATION'
-                ? arabic
-                  ? 'تم تأكيد تسجيلك وتذكرتك جاهزة'
-                  : 'Your VENTRO registration is confirmed'
-                : arabic
-                  ? 'تم تغيير كلمة مرور VENTRO'
-                  : 'Your VENTRO password was changed';
-      const instructions =
-        claimed.kind === 'ORGANIZATION_INVITE'
-          ? arabic
-            ? 'دعوة للانضمام إلى ' +
-              payload.organizationName +
-              '. سجّل الدخول بحساب بريد الدعوة المؤكّد، ثم اقبل أو ارفض الدعوة خلال ٧ أيام.'
-            : 'You are invited to ' +
-              payload.organizationName +
-              '. Sign in with the verified invited email, then accept or decline within 7 days.'
-          : claimed.kind === 'VERIFY_EMAIL'
-            ? arabic
-              ? 'افتح الرابط ثم اختر تأكيد البريد. تنتهي صلاحيته خلال ٢٤ ساعة.'
-              : 'Open the link and choose Verify email. This link expires within 24 hours.'
-            : claimed.kind === 'PASSWORD_RESET'
-              ? arabic
-                ? 'اختر كلمة مرور جديدة عبر الرابط. تنتهي صلاحيته خلال ٣٠ دقيقة. تجاهل الرسالة إن لم تطلبها.'
-                : 'Choose a new password using this link. It expires within 30 minutes. Ignore this message if you did not request it.'
-              : claimed.kind === 'EVENT_NOTIFICATION'
-                ? arabic
-                  ? 'تم تأكيد تسجيلك. افتح تذاكري لعرض التذكرة ورمز QR الخاص بالدخول.'
-                  : 'Your registration is confirmed. Open My tickets to view your ticket and check-in QR code.'
-                : arabic
-                  ? 'تم تغيير كلمة مرور حسابك وإلغاء جلساته السابقة. إن لم تطلب ذلك، استخدم استعادة كلمة المرور فورًا.'
-                  : 'Your account password was changed and previous sessions were revoked. If this was not you, request a password reset immediately.';
-      const event = claimed.kind === 'EVENT_NOTIFICATION' ? payload.event : undefined;
-      if (claimed.kind === 'EVENT_NOTIFICATION' && !event)
-        throw new Error('Event notification payload is invalid');
-      const qr = event
-        ? await toDataURL('ventro:ticket:' + event.credential, {
+      if (claimed.registrationId) {
+        const content = await this.participantPayload(
+          this.db,
+          claimed.registrationId,
+          claimed.kind,
+          claimed.certificateId,
+        );
+        if (!content || !content.emailEnabled) {
+          await this.cancel(claimed);
+          return;
+        }
+        if (
+          claimed.kind === 'EVENT_REMINDER' &&
+          content.payload.event?.startsAt !== payload.event?.startsAt
+        ) {
+          await this.cancel(claimed);
+          return;
+        }
+        payload = content.payload;
+      }
+      const attachments: Array<{
+        filename: string;
+        content: Buffer;
+        cid: string;
+        contentType: string;
+      }> = [];
+      this.logo ??= readFile(join(__dirname, '../assets/ventro-logo.svg')).then((svg) =>
+        sharp(svg).resize({ width: 630 }).png().toBuffer(),
+      );
+      attachments.push({
+        filename: 'ventro-logo.png',
+        content: await this.logo,
+        cid: 'ventro-logo',
+        contentType: 'image/png',
+      });
+      const qr = Boolean(
+        payload.event?.credential &&
+        !['EVENT_CANCELLED', 'CERTIFICATE_NOTIFICATION'].includes(claimed.kind),
+      );
+      if (qr)
+        attachments.push({
+          filename: 'ventro-ticket-qr.png',
+          cid: 'ventro-ticket-qr',
+          contentType: 'image/png',
+          content: await toBuffer('ventro:ticket:' + payload.event!.credential, {
             width: 440,
-            margin: 1,
+            margin: 4,
             errorCorrectionLevel: 'M',
-          })
-        : undefined;
-      await this.transport.sendMail({
-        from: this.config.get('SMTP_FROM', { infer: true }),
+          }),
+        });
+      if (claimed.registrationId && payload.event) {
+        const cover = await this.db.eventMedia.findFirst({
+          where: {
+            kind: 'COVER',
+            event: { registrations: { some: { id: claimed.registrationId } } },
+          },
+          select: { data: true },
+        });
+        if (cover) {
+          try {
+            attachments.push({
+              filename: 'ventro-event-cover.jpg',
+              cid: 'ventro-event-cover',
+              contentType: 'image/jpeg',
+              content: await sharp(cover.data, { limitInputPixels: 16000000 })
+                .resize(1200, 675, { fit: 'cover', withoutEnlargement: true })
+                .jpeg({ quality: 80 })
+                .toBuffer(),
+            });
+          } catch {
+            this.logger.warn(
+              { deliveryId: claimed.id },
+              'Optional email cover could not be rendered',
+            );
+          }
+        }
+      }
+      const rendered = renderTransactionalEmail(
+        claimed.kind,
+        payload,
+        this.config.get('SUPPORT_EMAIL', { infer: true }) ||
+          this.config.get('SMTP_FROM', { infer: true }),
+        { qr, cover: attachments.some((attachment) => attachment.cid === 'ventro-event-cover') },
+      );
+      const sender = this.config.get('SMTP_FROM', { infer: true });
+      const info = await this.transport.sendMail({
+        from: sender,
+        replyTo:
+          payload.event?.supportEmail ||
+          this.config.get('SUPPORT_EMAIL', { infer: true }) ||
+          sender,
         to: payload.to,
-        subject,
-        text: event
-          ? ticketEmailText(event, payload.locale, subject, instructions)
-          : [
-              'VENTRO — Every Event. Beyond the Moment.',
-              '',
-              subject,
-              instructions,
-              ...(payload.link ? ['', payload.link] : []),
-              '',
-              arabic
-                ? 'لا تشارك روابط التحقق أو الاستعادة مع الآخرين.'
-                : 'Never share verification or reset links.',
-            ].join('\n'),
-        ...(event && qr
-          ? {
-              html: ticketEmailHtml(event, payload.locale),
-              attachments: [
-                {
-                  filename: 'ventro-ticket-qr.png',
-                  content: qr.slice(qr.indexOf(',') + 1),
-                  encoding: 'base64' as const,
-                  cid: 'ventro-ticket-qr',
-                },
-              ],
-            }
-          : {}),
-        messageId: '<' + claimed.id + '@ventro-outbox>',
+        ...rendered,
+        attachments,
+        messageId: '<' + claimed.id + '@' + sender.split('@')[1] + '>',
         headers: { 'X-Auto-Response-Suppress': 'All' },
       });
-      await this.db.emailOutbox.update({
-        where: { id: claimed.id },
-        data: { status: 'SENT', sentAt: new Date(), leaseUntil: null, encryptedPayload: '' },
-      });
-    } catch {
-      // SMTP errors may contain recipients/content. Log only the internal delivery ID.
-      this.logger.warn({ deliveryId: claimed.id }, 'Email delivery failed; retry policy applied');
-      await this.db.emailOutbox.update({
-        where: { id: claimed.id },
+      const acceptance = smtpAcceptance(info, payload.to);
+      const now = new Date();
+      await this.db.emailOutbox.updateMany({
+        where: { id: claimed.id, status: 'PROCESSING', leaseToken: claimed.leaseToken },
         data: {
-          status: claimed.attempts >= 8 ? 'FAILED' : 'PENDING',
+          ...acceptance,
+          status: 'SENT',
+          sentAt: now,
+          providerAcceptedAt: now,
+          lastFailureCode: null,
           leaseUntil: null,
-          nextAttemptAt: new Date(Date.now() + Math.min(300000, 2000 * 2 ** claimed.attempts)),
+          leaseToken: null,
+          encryptedPayload: '',
         },
       });
-      if (claimed.attempts < 8) throw new Error('Email delivery failed');
+      // SENT records SMTP acceptance only. SMTP does not prove inbox delivery.
+    } catch (error) {
+      const failureCode = emailFailureCode(error);
+      this.logger.warn(
+        { deliveryId: claimed.id, failureCode },
+        'Email delivery failed; retry policy applied',
+      );
+      await this.db.emailOutbox.updateMany({
+        where: { id: claimed.id, status: 'PROCESSING', leaseToken: claimed.leaseToken },
+        data: {
+          status: claimed.attempts >= MAX_ATTEMPTS ? 'FAILED' : 'PENDING',
+          leaseUntil: null,
+          leaseToken: null,
+          lastFailureCode: failureCode,
+          nextAttemptAt: new Date(Date.now() + retryDelay(claimed.attempts)),
+          ...(claimed.attempts >= MAX_ATTEMPTS ? { encryptedPayload: '' } : {}),
+        },
+      });
+      throw new Error('Email delivery failed');
+    } finally {
+      clearInterval(timer);
+      await heartbeat;
     }
   }
   private async cleanup() {
@@ -480,15 +731,22 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
       this.db.passwordResetToken.deleteMany({
         where: { OR: [{ expiresAt: { lt: yesterday } }, { usedAt: { lt: yesterday } }] },
       }),
+      this.db.ticket.updateMany({
+        where: { guestAccessExpiresAt: { lte: now }, guestAccessEncrypted: { not: null } },
+        data: { guestAccessEncrypted: null },
+      }),
       this.db.emailOutbox.updateMany({
         where: { expiresAt: { lte: now }, status: { in: ['PENDING', 'PROCESSING', 'FAILED'] } },
-        data: { status: 'CANCELLED', encryptedPayload: '', leaseUntil: null },
+        data: { status: 'CANCELLED', encryptedPayload: '', leaseUntil: null, leaseToken: null },
       }),
       this.db.emailOutbox.deleteMany({
         where: {
           createdAt: { lt: new Date(Date.now() - 7 * 86400000) },
           status: { in: ['SENT', 'CANCELLED', 'FAILED'] },
         },
+      }),
+      this.db.emailCampaign.deleteMany({
+        where: { completedAt: { lt: new Date(Date.now() - 7 * 86400000) } },
       }),
       this.db.auditLog.deleteMany({
         where: { createdAt: { lt: new Date(Date.now() - 90 * 86400000) } },

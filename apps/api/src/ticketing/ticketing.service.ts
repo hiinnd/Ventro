@@ -155,7 +155,7 @@ export class TicketingService {
       if (ticket.revokedAt) throw new ConflictException('Ticket is already revoked');
       const updated = await tx.ticket.update({
         where: { id: ticketId },
-        data: { revokedAt: new Date() },
+        data: { revokedAt: new Date(), guestAccessEncrypted: null },
       });
       await this.audit.write(
         'TICKET_REVOKED',

@@ -9,6 +9,7 @@ test.skip(
   !process.env.DATABASE_URL?.includes('/ventro_phase2_it_'),
   'Requires the isolated browser harness',
 );
+test.use({ actionTimeout: 20000 });
 const api = createRequire(resolve('../api/package.json'));
 const { PrismaService } = api('./dist/database/prisma.service.js');
 const { ConfigService } = api('@nestjs/config');
@@ -126,7 +127,7 @@ for (const locale of ['en', 'ar'] as const) {
         .getByLabel(t('Description', 'الوصف'), { exact: true })
         .fill('A persisted event workflow');
       await dialog.getByLabel(t('Category', 'الفئة'), { exact: true }).fill('Workflow');
-      await dialog.getByLabel(t('Visibility', 'الظهور'), { exact: true }).selectOption('PUBLIC');
+      await dialog.getByRole('combobox').selectOption('PUBLIC');
       const sharp = api('sharp');
       const image = await sharp({
         create: { width: 64, height: 36, channels: 4, background: '#101b35' },
@@ -180,9 +181,14 @@ for (const locale of ['en', 'ar'] as const) {
         .getByRole('button', { name: t('Remove', 'حذف'), exact: true })
         .first()
         .click();
+      const savingSchedule = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PATCH' && response.url().endsWith('/events/' + draft.id),
+      );
       await dialog
         .getByRole('button', { name: t('Save draft', 'حفظ المسودة'), exact: true })
         .click();
+      expect((await savingSchedule).status()).toBe(200);
       await expect(dialog.getByRole('status')).toContainText(t('Draft saved', 'تم حفظ المسودة'));
       const saved = await db.event.findUniqueOrThrow({
         where: { id: draft.id },
@@ -480,7 +486,9 @@ for (const locale of ['en', 'ar'] as const) {
           )
           .toBe(2);
         await guestPage.reload();
-        await expect(guestPage.getByRole('alert')).toContainText(t('revoked', 'أُلغيت'));
+        await expect(
+          guestPage.getByRole('alert').filter({ hasText: t('revoked', 'أُلغيت') }),
+        ).toBeVisible();
         await guestPage.goto(confirmationUrl);
         await expect(guestPage.getByRole('heading', { level: 1 })).toContainText(
           t('cancelled', 'أُلغي'),

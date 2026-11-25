@@ -70,8 +70,16 @@ export const environmentSchema = z
     SMTP_USER: z.string().optional(),
     SMTP_PASSWORD: z.string().optional(),
     SMTP_FROM: z.email().default('no-reply@ventro.test'),
+    SUPPORT_EMAIL: z.email().optional(),
+    EMAIL_REMINDER_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   })
   .superRefine((env, ctx) => {
+    if (Boolean(env.SMTP_USER) !== Boolean(env.SMTP_PASSWORD))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMTP_USER'],
+        message: 'Configure SMTP_USER and SMTP_PASSWORD together, or omit both for a trusted relay',
+      });
     if (!env.WEB_ORIGINS.includes(env.AUTH_APP_URL))
       ctx.addIssue({
         code: 'custom',

@@ -42,4 +42,15 @@ describe('environment boundary', () => {
       expect(String(error)).not.toContain('super-secret-not-a-url');
     }
   });
+  it('rejects incomplete SMTP credentials without echoing their values', () => {
+    for (const setting of [{ SMTP_USER: 'private-user' }, { SMTP_PASSWORD: 'private-password' }]) {
+      expect(() => validateEnvironment({ ...valid, ...setting })).toThrow('SMTP_USER');
+      try {
+        validateEnvironment({ ...valid, ...setting });
+      } catch (error) {
+        expect(String(error)).not.toContain('private-user');
+        expect(String(error)).not.toContain('private-password');
+      }
+    }
+  });
 });

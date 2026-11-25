@@ -8,6 +8,8 @@ import {
 import { Queue, Worker } from 'bullmq';
 import PDFDocument from 'pdfkit';
 import { randomUUID } from 'node:crypto';
+import { PinoLogger } from 'nestjs-pino';
+import { EmailService } from '../auth/email.service';
 import { ConfigService } from '@nestjs/config';
 import type { AuthContext } from '../auth/auth.service';
 import { AuditService, type AuditContext } from '../auth/audit.service';
@@ -53,11 +55,16 @@ type PassportRow = {
 export class CertificatesService implements OnModuleInit, OnModuleDestroy {
   private queue!: Queue<{ certificateId: string }>;
   private worker!: Worker<{ certificateId: string }>;
+  private timer?: ReturnType<typeof setInterval>;
+  private pending?: Promise<void>;
+  private stopping = false;
   constructor(
     private readonly db: PrismaService,
     private readonly orgs: OrganizationService,
     private readonly config: ConfigService<Environment, true>,
     private readonly audit: AuditService,
+    private readonly emails: EmailService,
+    private readonly logger: PinoLogger,
   ) {}
 
   private connection() {
@@ -74,15 +81,67 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit() {
-    this.queue = new Queue('certificate-generation', { connection: this.connection() });
-    this.worker = new Worker(
-      'certificate-generation',
-      async (job) => this.generatePdf(job.data.certificateId),
-      { connection: this.connection(), concurrency: 2 },
-    );
+    const name =
+      'certificate-generation-' + this.config.get('AUTH_RATE_NAMESPACE', { infer: true });
+    this.queue = new Queue(name, { connection: this.connection() });
+    this.worker = new Worker(name, async (job) => this.generatePdf(job.data.certificateId), {
+      connection: this.connection(),
+      concurrency: 2,
+    });
+    this.queue.on('error', () => this.logger.warn('Certificate queue unavailable'));
+    this.worker.on('error', () => this.logger.warn('Certificate worker unavailable'));
+    this.timer = setInterval(() => {
+      if (!this.stopping && !this.pending)
+        this.pending = this.dispatch()
+          .catch(() => this.logger.warn('Certificate dispatch temporarily unavailable'))
+          .finally(() => {
+            this.pending = undefined;
+          });
+    }, 2000);
+    this.timer.unref();
   }
   async onModuleDestroy() {
+    this.stopping = true;
+    clearInterval(this.timer);
+    await this.pending;
     await Promise.all([this.worker?.close(), this.queue?.close()]);
+  }
+  private async dispatch() {
+    await this.db.certificate.updateMany({
+      where: {
+        status: 'PENDING',
+        generationAttempts: { gte: 3 },
+        generationLeaseUntil: { lt: new Date() },
+      },
+      data: { status: 'FAILED', generationLeaseUntil: null, generationLeaseToken: null },
+    });
+    const due = await this.db.certificate.findMany({
+      where: {
+        status: 'PENDING',
+        revokedAt: null,
+        generationAttempts: { lt: 3 },
+        generationNextAttemptAt: { lte: new Date() },
+        OR: [{ generationLeaseUntil: null }, { generationLeaseUntil: { lt: new Date() } }],
+      },
+      select: { id: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 25,
+    });
+    await Promise.all(
+      due.map(({ id }) =>
+        this.queue.add(
+          'generate',
+          { certificateId: id },
+          {
+            jobId: id,
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 500 },
+            removeOnComplete: true,
+            removeOnFail: true,
+          },
+        ),
+      ),
+    );
   }
 
   async templates(auth: AuthContext, organizationId: string, eventId: string) {
@@ -206,9 +265,24 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
         if (!eligibility) continue;
         const existing = await tx.certificate.findUnique({
           where: { registrationId_templateId: { registrationId: registration.id, templateId } },
-          select: { id: true },
+          select: { id: true, status: true, revokedAt: true },
         });
-        if (existing) continue;
+        if (existing) {
+          if (existing.status === 'FAILED' && !existing.revokedAt) {
+            await tx.certificate.update({
+              where: { id: existing.id },
+              data: {
+                status: 'PENDING',
+                generationAttempts: 0,
+                generationLeaseToken: null,
+                generationLeaseUntil: null,
+                generationNextAttemptAt: new Date(),
+              },
+            });
+            created.push(existing.id);
+          }
+          continue;
+        }
         const certificate = await tx.certificate.create({
           data: {
             organizationId,
@@ -232,15 +306,7 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
       );
       return created;
     });
-    await Promise.all(
-      issued.map((certificateId) =>
-        this.queue.add(
-          'generate',
-          { certificateId },
-          { jobId: certificateId, attempts: 3, backoff: { type: 'exponential', delay: 500 } },
-        ),
-      ),
-    );
+    // PENDING rows are durable intents; the reconciler also survives Redis loss/restarts.
     return { queued: issued.length };
   }
 
@@ -300,31 +366,91 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
     });
   }
   private async generatePdf(certificateId: string) {
-    const certificate = await this.db.certificate.findUnique({
-      where: { id: certificateId },
-      include: {
-        organization: { select: { name: true } },
-        template: { select: { name: true, body: true } },
-      },
+    const certificate = await this.db.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        Array<{ id: string }>
+      >`SELECT "id" FROM "Certificate" WHERE "id" = ${certificateId}::uuid AND "status" = 'PENDING' AND "revokedAt" IS NULL AND "generationAttempts" < 3 AND "generationNextAttemptAt" <= NOW() AND ("generationLeaseUntil" IS NULL OR "generationLeaseUntil" < NOW()) FOR UPDATE SKIP LOCKED`;
+      if (!rows[0]) return null;
+      return tx.certificate.update({
+        where: { id: certificateId },
+        data: {
+          generationAttempts: { increment: 1 },
+          generationLeaseToken: randomUUID(),
+          generationLeaseUntil: new Date(Date.now() + 60000),
+        },
+        include: {
+          organization: { select: { name: true } },
+          template: { select: { name: true, body: true } },
+        },
+      });
     });
-    if (!certificate || certificate.status === 'REVOKED') return;
+    if (!certificate) return;
     try {
       const issuedAt = certificate.issuedAt ?? new Date();
       const pdfData = await this.pdf({ ...certificate, issuedAt });
-      await this.db.certificate.updateMany({
-        where: { id: certificate.id, revokedAt: null, status: { not: 'REVOKED' } },
-        data: {
-          status: 'GENERATED',
-          issuedAt,
-          generatedAt: new Date(),
-          pdfData: Uint8Array.from(pdfData),
-        },
+      await this.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${certificate.organizationId}::uuid FOR SHARE`;
+        await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${certificate.eventId}::uuid FOR SHARE`;
+        const registration = await tx.registration.findFirst({
+          where: {
+            id: certificate.registrationId,
+            status: 'CONFIRMED',
+            ticket: { revokedAt: null },
+            event: { status: { not: 'CANCELLED' }, organization: { archivedAt: null } },
+          },
+          select: { id: true },
+        });
+        if (
+          !registration ||
+          !(await this.eligible(tx, certificate.templateId, certificate.registrationId))
+        ) {
+          await tx.certificate.updateMany({
+            where: {
+              id: certificate.id,
+              status: 'PENDING',
+              generationLeaseToken: certificate.generationLeaseToken,
+            },
+            data: { status: 'FAILED', generationLeaseUntil: null, generationLeaseToken: null },
+          });
+          return;
+        }
+        const updated = await tx.certificate.updateMany({
+          where: {
+            id: certificate.id,
+            revokedAt: null,
+            status: 'PENDING',
+            generationLeaseToken: certificate.generationLeaseToken,
+          },
+          data: {
+            status: 'GENERATED',
+            issuedAt,
+            generatedAt: new Date(),
+            pdfData: Uint8Array.from(pdfData),
+            generationLeaseUntil: null,
+            generationLeaseToken: null,
+          },
+        });
+        if (updated.count)
+          await this.emails.enqueueCertificate(tx, certificate.registrationId, certificate.id);
       });
     } catch (error) {
       await this.db.certificate.updateMany({
-        where: { id: certificateId, revokedAt: null, status: { not: 'REVOKED' } },
-        data: { status: 'FAILED' },
+        where: {
+          id: certificateId,
+          revokedAt: null,
+          status: 'PENDING',
+          generationLeaseToken: certificate.generationLeaseToken,
+        },
+        data: {
+          status: certificate.generationAttempts >= 3 ? 'FAILED' : 'PENDING',
+          generationLeaseToken: null,
+          generationLeaseUntil: null,
+          generationNextAttemptAt: new Date(
+            Date.now() + 500 * 2 ** (certificate.generationAttempts - 1),
+          ),
+        },
       });
+      this.logger.warn({ certificateId }, 'Certificate generation failed; retry policy applied');
       throw error;
     }
   }

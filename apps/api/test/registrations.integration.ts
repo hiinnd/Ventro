@@ -850,53 +850,99 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
     expect(await db.checkIn.count({ where: { ticketId: ticket.id } })).toBe(0);
   });
   it('cannot overwrite a revocation committed during PDF rendering', async () => {
-    const row = await event(10);
-    const participant = await person();
-    const registration = await call(participant, 'post', 'events/' + row.slug + '/registrations', {
-      answers,
-    }).expect(201);
-    const template = await db.certificateTemplate.create({
-      data: { organizationId, eventId: row.id, name: 'Race fixture' },
-    });
-    const certificate = await db.certificate.create({
-      data: {
-        organizationId,
-        eventId: row.id,
-        registrationId: registration.body.id,
-        templateId: template.id,
-        recipientName: 'Race participant',
-        eventTitle: row.title,
+    const { Queue } = compiled('bullmq') as typeof import('bullmq');
+    const redis = new URL(process.env.REDIS_URL!);
+    const queue = new Queue('certificate-generation-' + process.env.AUTH_RATE_NAMESPACE, {
+      connection: {
+        host: redis.hostname,
+        port: Number(redis.port || 6379),
+        username: decodeURIComponent(redis.username) || undefined,
+        password: decodeURIComponent(redis.password) || undefined,
+        db: Number(redis.pathname.slice(1) || 0),
+        tls: redis.protocol === 'rediss:' ? {} : undefined,
       },
     });
-    const { CertificatesService } = compiled('../dist/certificates/certificates.service.js');
-    const service = new CertificatesService(
-      db,
-      {} as never,
-      {} as never,
-      {} as never,
-    ) as unknown as { pdf: () => Promise<Buffer>; generatePdf: (id: string) => Promise<void> };
-    service.pdf = async () => {
+    // Exercise the renderer race itself, without the new reconciler claiming this fixture first.
+    await queue.pause();
+    try {
+      const row = await event(10);
+      const participant = await person();
+      const registration = await call(
+        participant,
+        'post',
+        'events/' + row.slug + '/registrations',
+        {
+          answers,
+        },
+      ).expect(201);
+      const ticket = await db.ticket.findUniqueOrThrow({
+        where: { registrationId: registration.body.id },
+      });
+      await call(
+        owner,
+        'post',
+        'organizations/' + organizationId + '/events/' + row.id + '/check-in/scan',
+        { credential: ticket.credential },
+      ).expect(200);
+      await db.event.update({
+        where: { id: row.id },
+        data: {
+          startsAt: new Date(Date.now() - 7200000),
+          endsAt: new Date(Date.now() - 3600000),
+        },
+      });
+      const template = await db.certificateTemplate.create({
+        data: { organizationId, eventId: row.id, name: 'Race fixture' },
+      });
+      const certificate = await db.certificate.create({
+        data: {
+          organizationId,
+          eventId: row.id,
+          registrationId: registration.body.id,
+          templateId: template.id,
+          recipientName: 'Race participant',
+          eventTitle: row.title,
+        },
+      });
+      const { CertificatesService } = compiled('../dist/certificates/certificates.service.js');
+      const service = new CertificatesService(
+        db,
+        {} as never,
+        {} as never,
+        {} as never,
+        {
+          enqueueCertificate: async () => {
+            throw Error('A revoked certificate must not notify');
+          },
+        } as never,
+        { warn: () => {} } as never,
+      ) as unknown as { pdf: () => Promise<Buffer>; generatePdf: (id: string) => Promise<void> };
+      service.pdf = async () => {
+        await db.certificate.update({
+          where: { id: certificate.id },
+          data: { status: 'REVOKED', revokedAt: new Date() },
+        });
+        return Buffer.from('rendered fixture');
+      };
+      await service.generatePdf(certificate.id);
+      expect(
+        (await db.certificate.findUniqueOrThrow({ where: { id: certificate.id } })).status,
+      ).toBe('REVOKED');
+      await call(undefined, 'get', 'certificates/verify/' + certificate.verificationId)
+        .expect(200)
+        .expect((response) => expect(response.body.valid).toBe(false));
+      // Old inconsistent rows must also remain invalid without rewriting existing data.
       await db.certificate.update({
         where: { id: certificate.id },
-        data: { status: 'REVOKED', revokedAt: new Date() },
+        data: { status: 'GENERATED', pdfData: Uint8Array.from(Buffer.from('legacy artifact')) },
       });
-      return Buffer.from('rendered fixture');
-    };
-    await service.generatePdf(certificate.id);
-    expect((await db.certificate.findUniqueOrThrow({ where: { id: certificate.id } })).status).toBe(
-      'REVOKED',
-    );
-    await call(undefined, 'get', 'certificates/verify/' + certificate.verificationId)
-      .expect(200)
-      .expect((response) => expect(response.body.valid).toBe(false));
-    // Old inconsistent rows must also remain invalid without rewriting existing data.
-    await db.certificate.update({
-      where: { id: certificate.id },
-      data: { status: 'GENERATED', pdfData: Uint8Array.from(Buffer.from('legacy artifact')) },
-    });
-    await call(participant, 'get', 'certificates/' + certificate.id + '/download').expect(404);
-    await call(participant, 'get', 'certificates/me/passport')
-      .expect(200)
-      .expect((response) => expect(response.body.certificates).toHaveLength(0));
+      await call(participant, 'get', 'certificates/' + certificate.id + '/download').expect(404);
+      await call(participant, 'get', 'certificates/me/passport')
+        .expect(200)
+        .expect((response) => expect(response.body.certificates).toHaveLength(0));
+    } finally {
+      await queue.resume();
+      await queue.close();
+    }
   });
 });

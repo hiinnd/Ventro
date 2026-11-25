@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import type { AuthContext } from '../auth/auth.service';
 import type { AuditContext } from '../auth/audit.service';
 import { AuditService } from '../auth/audit.service';
+import { EmailService } from '../auth/email.service';
 import { PrismaService } from '../database/prisma.service';
 import { EventStatus, EventVisibility, Prisma } from '../generated/prisma/client';
 import { OrganizationService } from '../organizations/organization.service';
@@ -52,6 +53,7 @@ export class EventsService {
     private readonly db: PrismaService,
     private readonly organizations: OrganizationService,
     private readonly audit: AuditService,
+    private readonly emails: EmailService,
   ) {}
   private lockEvent(tx: Prisma.TransactionClient, organizationId: string, id: string) {
     return tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${id}::uuid AND "organizationId" = ${organizationId}::uuid FOR UPDATE`;
@@ -300,6 +302,28 @@ export class EventsService {
       }
       const saved = await tx.event.findUniqueOrThrow({ where: { id }, include });
       if (saved.status === 'PUBLISHED') this.validatePublish(saved);
+      // Notify only when participant-facing details actually changed, not every draft save.
+      const attendeeDetails = (event: Row) =>
+        JSON.stringify({
+          title: event.title,
+          description: event.description,
+          startsAt: event.startsAt,
+          endsAt: event.endsAt,
+          timezone: event.timezone,
+          locationType: event.locationType,
+          venue: event.venue,
+          onlineUrl: event.onlineUrl,
+          speakers: event.speakers.map(({ name, title, bio }) => ({ name, title, bio })),
+          sessions: event.sessions.map(({ title, description, startsAt, endsAt, speakerId }) => ({
+            title,
+            description,
+            startsAt,
+            endsAt,
+            speakerId,
+          })),
+        });
+      if (saved.status === 'PUBLISHED' && attendeeDetails(saved) !== attendeeDetails(current))
+        await this.emails.enqueueCampaign(tx, id, 'EVENT_UPDATED', randomUUID());
       await this.audit.write(
         'EVENT_DRAFT_SAVED',
         auth.user.id,
@@ -348,8 +372,9 @@ export class EventsService {
         });
         await tx.ticket.updateMany({
           where: { registration: { eventId: id }, revokedAt: null },
-          data: { revokedAt: cancelledAt },
+          data: { revokedAt: cancelledAt, guestAccessEncrypted: null },
         });
+        await this.emails.enqueueCampaign(tx, id, 'EVENT_CANCELLED', 'cancel');
       }
       await this.audit.write(
         'EVENT_' + action.toUpperCase(),

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   checkInDashboardSchema,
   checkInReceiptSchema,
@@ -31,6 +31,8 @@ export function CheckInPanel({
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const cameraGeneration = useRef(0);
+  const scanInFlight = useRef(false);
   const events = useDashboardData(
     'organizations/' + organization.id + '/events/check-in-options',
     eventListSchema,
@@ -41,15 +43,19 @@ export function CheckInPanel({
     eventId ? 'organizations/' + organization.id + '/events/' + eventId + '/check-in' : null,
     checkInDashboardSchema,
   );
-  const stop = () => {
+  const stop = useCallback(() => {
+    cameraGeneration.current++;
     if (timer.current) window.clearInterval(timer.current);
+    timer.current = undefined;
     stream.current?.getTracks().forEach((track) => track.stop());
     stream.current = null;
-  };
-  useEffect(() => stop, []);
+    if (video.current) video.current.srcObject = null;
+  }, []);
+  useEffect(() => stop, [stop, eventId]);
   async function scan(value = credential) {
     const code = value.replace(/^ventro:ticket:/, '').trim();
-    if (!code || !eventId) return;
+    if (!code || !eventId || scanInFlight.current) return;
+    scanInFlight.current = true;
     setPending(true);
     setMessage('');
     try {
@@ -72,10 +78,13 @@ export function CheckInPanel({
         ),
       );
     } finally {
+      scanInFlight.current = false;
       setPending(false);
     }
   }
   async function camera() {
+    stop();
+    const generation = cameraGeneration.current;
     try {
       if (!('BarcodeDetector' in window)) {
         setMessage(
@@ -86,13 +95,19 @@ export function CheckInPanel({
         );
         return;
       }
-      stream.current = await navigator.mediaDevices.getUserMedia({
+      const media = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
         audio: false,
       });
+      if (generation !== cameraGeneration.current) {
+        media.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      stream.current = media;
       if (video.current) {
         video.current.srcObject = stream.current;
         await video.current.play();
+        if (generation !== cameraGeneration.current) return;
         const DetectorClass = (
           window as unknown as { BarcodeDetector: new (options: { formats: string[] }) => Detector }
         ).BarcodeDetector;
@@ -102,16 +117,19 @@ export function CheckInPanel({
             void detector
               .detect(video.current)
               .then((found) => {
-                if (found[0]?.rawValue) {
+                if (generation === cameraGeneration.current && found[0]?.rawValue) {
                   stop();
                   void scan(found[0].rawValue);
                 }
               })
               .catch(() => {});
         }, 700);
-      }
+      } else stop();
     } catch {
-      setMessage(t('Camera permission was not granted.', 'لم يتم منح إذن الكاميرا.'));
+      if (generation === cameraGeneration.current) {
+        stop();
+        setMessage(t('Camera permission was not granted.', 'لم يتم منح إذن الكاميرا.'));
+      }
     }
   }
   return (

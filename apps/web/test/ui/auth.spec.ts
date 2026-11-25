@@ -259,7 +259,7 @@ test('Arabic mobile account flow sends Arabic email and supports verification an
   await page.getByRole('button', { name: 'تأكيد البريد', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'تم تأكيد البريد.' })).toBeVisible();
   await page.goto('/ar/account');
-  await expect(page.getByText('البريد مؤكّد', { exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByText('البريد مؤكّد', { exact: true })).toBeVisible();
   await audit(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: resolve(screenshots, 'auth-account-arabic-mobile.png') });

@@ -20,7 +20,7 @@ The existing two-line modification in
 `apps/web/test/ui/cinematic.spec.ts` predates this audit and was preserved.
 Temporary diagnostic outputs remain ignored under `.local/phase1-audit/`.
 
-> **Subsequent update:** Phase 2 implementation and verification are recorded at the end of this document. The Phase 1 matrices below are a dated audit snapshot, not a claim that all listed defects remain unchanged.
+> **Subsequent updates:** Phases 2–5 implementation and verification are recorded at the end of this document. The latest Phase 5 update is dated 2026-11-25 and uses working-tree changes above `a0ab1d9`. The Phase 1 matrices below are a dated audit snapshot, not a claim that all listed defects remain unchanged.
 
 ## Scope, methodology, and limits
 
@@ -535,12 +535,50 @@ Baseline: Phase 3 commit `02a9166`. Existing Event Builder, participant pages, l
 
 The final backend aggregate passed **64/64 tests in five files**, exit code 0 (`.local/phase4/integration.log` and `.exit`), including 11 new event/registration workflow cases and the existing 53 regressions. Real isolated PostgreSQL/migrations, Redis, Mailpit, HTTP and Socket.IO were used; no application timeout or rate policy was relaxed. Initial focused runs also passed 10 backend and 9 unit cases.
 
-`pnpm check` passed with exit code 0 (`.local/phase4/check.log` and `.exit`), including brand integrity, formatting, ESLint, all workspace type checks, **29 API + 27 web unit tests**, and API/Next.js production builds. Browser acceptance remains pending; exact paths and final results are maintained in [PHASE4_EVENTS_REGISTRATION.md](PHASE4_EVENTS_REGISTRATION.md), with updates in [EVENTS.md](EVENTS.md) and [REGISTRATIONS.md](REGISTRATIONS.md).
+`pnpm check` passed with exit code 0 (`.local/phase4/check.log` and `.exit`), including brand integrity, formatting, ESLint, all workspace type checks, **29 API + 27 web unit tests**, and API/Next.js production builds. Browser acceptance completed on 2026-11-25: 19 aggregate scenarios passed, and the two full workflows passed a focused rerun after correcting test selectors/save synchronization (exit 0). All 21 scoped scenarios are accepted across runs; the initial aggregate run was not green. Exact evidence and limits are maintained in [PHASE4_EVENTS_REGISTRATION.md](PHASE4_EVENTS_REGISTRATION.md), with updates in [EVENTS.md](EVENTS.md) and [REGISTRATIONS.md](REGISTRATIONS.md).
 
 ### Remaining scope and prioritized work
 
-1. Complete the final event/guest/account/browser regressions and the repository checks before closing local Phase 4 acceptance.
+1. Local Phase 4 acceptance is complete; continue the authorized Phase 5 email/ticket/check-in work while preserving the website UI.
 2. Retain the production gates for trusted ingress/shared-network throttling, HTTPS/cookies, managed SMTP, secret rotation, recovery/monitoring, backup/restore, load/lock contention and provider/operator acceptance.
 3. Keep private participant access, guest proof/claim/recovery and bearer-link redaction, lifecycle email producers, certificate management/recovery/PDF fidelity and other unfinished product capabilities explicit. No individual registration cancellation control was added to the preserved management UI; existing management tools and event-wide cancellation are in scope.
 
-No launch or subsequent phase was performed, and earlier QA snapshots are not substituted for current execution evidence.
+No launch was performed. Phase 5 starts after this acceptance; earlier QA snapshots are not substituted for current execution evidence.
+
+## Phase 5 — email, QR tickets and check-in (2026-11-25)
+
+Baseline: `a0ab1d9` plus the Phase 4 acceptance corrections above. Current source and exact evidence are documented in [PHASE5_EMAIL_TICKETS_CHECKIN.md](PHASE5_EMAIL_TICKETS_CHECKIN.md). The website/ticket/PDF design is preserved. Check-in camera lifecycle and request guards change without replacing its markup or controls.
+
+| Feature | Status | Supporting paths and acceptance boundary |
+| --- | --- | --- |
+| Guest/account confirmation, participant/organizer, explicit zone, venue/online instructions, logo/cover/support | IMPLEMENTED BUT NOT VERIFIED on final source | `apps/api/src/auth/email.templates.ts`, `auth/email.service.ts`, `registrations/registrations.service.ts`; initial EN/AR Mailpit and template checks passed; final aggregate pending. |
+| Actual scannable CID QR, secure ticket link and existing PDF | IMPLEMENTED BUT NOT VERIFIED on final source | `apps/api/test/email-workflow.integration.ts` independently decodes the delivered PNG using jsQR and exercises hash-scoped guest access/PDF; final aggregate pending. |
+| Reminder/update/cancellation and completed-certificate email producers | IMPLEMENTED BUT NOT VERIFIED on final source | `events/events.service.ts`, `EmailCampaign`, `auth/email.service.ts`, `certificates/certificates.service.ts`; bounded durable fan-out and live status/preference checks. |
+| HTML/plain-text email verification/reset/security/invitation templates | VERIFIED in focused local contracts | `auth/email.templates.ts`, `apps/api/test/email-templates.test.ts`; seven focused contract tests passed, including EN/AR and HTML/link safety. Existing auth flows are included in the final regression. |
+| Queue retries, claim fencing, restart/lease recovery, sanitized failure metadata and SMTP acceptance | IMPLEMENTED BUT NOT VERIFIED on final source | `auth/email.service.ts`, `EmailOutbox` fields; initial real Redis/Mailpit/restart scenarios passed after diagnostic assertion correction; final aggregate pending. SENT means accepted by SMTP, not inbox delivery. |
+| Staff/event/tenant authorization, invalid/revoked/duplicate scans, session attendance and audits | IMPLEMENTED BUT NOT VERIFIED on final source | `ticketing/ticketing.service.ts`, `ticketing.controller.ts`; existing and new API regressions; final aggregate/browser pending. |
+| Certificate intent reconciliation and revocation-safe final generation | IMPLEMENTED BUT NOT VERIFIED on final source | `certificates/certificates.service.ts`; existing race fixture now isolates the actual renderer from the new background reconciler. |
+| Camera lifecycle, old detector results and concurrent UI scan guards | IMPLEMENTED BUT NOT VERIFIED | `apps/web/src/components/ticketing/check-in-panel.tsx`, `test/ui/ticket-checkin.spec.ts`; browser lifecycle verification pending, physical camera compatibility unverified. |
+| Additive migration and preserved existing records/history | VERIFIED locally | `apps/api/test/email-migration.integration.ts` upgrades the legacy schema; local deployment compares fingerprints across all 33 pre-existing tables and all prior migration records. 10 → 11 migrations, records/history preserved (`.local/phase5/local-migration-result.json`). |
+| External SMTP/staging acceptance | BLOCKED | User explicitly chose local testing and deferred staging. No external mailbox/provider/inbox evidence is claimed. |
+| Bounce/inbox-delivered status, full notification inbox and offline scanning | MISSING / outside this phase | SMTP acceptance is tracked; no bounce/delivered webhook or disconnected inbox/offline UI is fabricated. |
+
+### Findings addressed
+
+- Email no longer assumes that a guest has an account. Existing transactional kinds have bilingual HTML/plain-text alternatives, shared branding and support; confirmation includes actual ticket/organizer/participant/time-zone details and CID images.
+- Reminder/update/cancellation/certificate producer gaps are implemented through the existing PostgreSQL/BullMQ architecture. Unique intent keys and bounded fan-out avoid attendee loops inside event save/cancel transactions. Campaign audience time is captured after tenant-lock waits rather than PostgreSQL's earlier transaction start.
+- Expired/lost email and certificate jobs reconcile from durable database state. Claims have attempt bounds, deadlines and UUID fences; obsolete message sources and used/expired auth tokens are cancelled. Sanitized failure codes and explicit acceptance timestamps replace treating every resolved SMTP call as delivery.
+- Certificate generation cannot overwrite revoked state, and successful PDF persistence/notification intent are atomic. The existing issuer can retry an eligible FAILED generation. No certificate/ticket design or database history was replaced.
+- New guest capabilities can be reused safely for subsequent messages from encrypted, ticket-bound material. Expired capabilities can be reissued only for active guest tickets; valid original links remain intact. Legacy unexpired material that cannot be reconstructed retains original-email fallback.
+
+### Current verification
+
+Final repository check, aggregate integration and browser acceptance are pending. Earlier failures are retained: a Nodemailer diagnostic-code expectation, an inappropriate password-changed CTA expectation, a race fixture consumed by the new reconciler, and a legacy-upgrade fixture that violated the existing Argon2 database constraint. These were corrected without relaxing production guards or constraints. Initial aggregate results and successful focused reruns are recorded in the Phase 5 report; they are not substituted for final acceptance.
+
+### Remaining prioritized production work
+
+1. **P1 — external delivery acceptance:** configure managed sender/support/DNS authentication, validate staging acceptance and intended mailbox handling, add provider bounce/complaint/operational alerts, and verify actual mail-client rendering. User deferred staging; Mailpit is local capture only.
+2. **P1 — operations/security:** production HTTPS and ingress/query redaction, encryption-key rotation, backups/restore, Redis failover/persistence, load/fan-out latency and monitoring remain gates. SMTP has an unavoidable accepted-before-recorded ambiguity; stable Message-ID is not exactly-once inbox delivery.
+3. **P1/P2 — retained product boundaries:** guest ownership/abuse/recovery policy, historical guest language/capability limitations, Arabic PDF fidelity, physical camera/browser support, and the wider audit's unfinished notification/billing/product work remain explicit. Session attendance is available through the authorized API; no new selector was added to the preserved check-in UI.
+
+No production deployment, launch or confirmed inbox delivery is claimed.

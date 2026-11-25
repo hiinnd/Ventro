@@ -23,20 +23,20 @@ This phase uses the existing Event Builder, registration tables/services and Nex
 
 The final backend integration aggregate passed **64/64 tests in five files**, exit code 0 (`.local/phase4/integration.log` and `.exit`). This includes the 11 new workflow cases and the existing 53 auth/organization/registration/ticket/engagement/certificate regressions. It used actual isolated PostgreSQL databases/migrations, Redis, Mailpit, HTTP and Socket.IO; application timeouts and rate limits were not relaxed. Initial focused checks also passed 10 backend scenarios and 9 validation/relay unit cases.
 
-`pnpm check` passed with exit code 0 (`.local/phase4/check.log` and `.exit`): brand integrity, formatting, ESLint, all workspace type checks, **29 API + 27 web unit tests**, and API/Next.js production builds. Browser acceptance remains pending. Native exit codes are captured explicitly rather than inferring failure from PowerShell's handling of Prisma stderr.
+`pnpm check` passed with exit code 0 (`.local/phase4/check.log` and `.exit`): brand integrity, formatting, ESLint, all workspace type checks, **29 API + 27 web unit tests**, and API/Next.js production builds. Browser acceptance completed on **2026-11-25**: 19 scenarios passed in the aggregate run (`browser-final.log`); the two complete workflows then passed after correcting test selectors and waiting for the actual save response (`browser-workflows-final.log`, exit 0). This is acceptance of all 21 scoped scenarios across runs, not a claim that the aggregate run itself passed. Earlier locator failures and a stopped local PostgreSQL instance remain in the logs. No application changes were needed for those reruns. Native exit codes are captured explicitly rather than inferring failure from PowerShell's handling of Prisma stderr.
 
 The final suites include organizer lifecycle/cover/form operations, database constraints, concurrent mixed-method last-seat requests, capacity edits during booking, deadline/cancellation/schema changes while requests wait, Mailpit ticket delivery, scoped/expired guest access and cancellation/history consistency. Browser coverage uses existing controls in English and Arabic for the builder, conditional/identity-only forms, guest email/QR/PDF access, account registrations/tickets, filtered CSV, unpublish/republish, certificate/Passport access and cancellation. Certificate eligibility uses a controlled fixture clock advance after a real authorized check-in; no real-world event attendance is claimed.
 
-| Requested feature                                             | Current verification status                  |
-| ------------------------------------------------------------- | -------------------------------------------- |
-| Create/edit/draft/publish/unpublish/cancel                    | IMPLEMENTED BUT NOT VERIFIED on final source |
-| Covers, capacity, deadlines, speakers/sessions                | IMPLEMENTED BUT NOT VERIFIED on final source |
-| Custom forms and typed conditional validation                 | IMPLEMENTED BUT NOT VERIFIED on final source |
-| Guest registration/confirmation/ticket access                 | IMPLEMENTED BUT NOT VERIFIED on final source |
-| Account registration, My Registrations/My Tickets             | IMPLEMENTED BUT NOT VERIFIED on final source |
-| Existing history/certificate/Passport access                  | IMPLEMENTED BUT NOT VERIFIED on final source |
-| Authorized listing/search/filter/paging/export                | IMPLEMENTED BUT NOT VERIFIED on final source |
-| Duplicate, overbooking, deadline and invalid-input prevention | IMPLEMENTED BUT NOT VERIFIED on final source |
+| Requested feature                                             | Current verification status             |
+| ------------------------------------------------------------- | --------------------------------------- |
+| Create/edit/draft/publish/unpublish/cancel                    | VERIFIED locally within the scope above |
+| Covers, capacity, deadlines, speakers/sessions                | VERIFIED locally within the scope above |
+| Custom forms and typed conditional validation                 | VERIFIED locally within the scope above |
+| Guest registration/confirmation/ticket access                 | VERIFIED locally within the scope above |
+| Account registration, My Registrations/My Tickets             | VERIFIED locally within the scope above |
+| Existing history/certificate/Passport access                  | VERIFIED locally within the scope above |
+| Authorized listing/search/filter/paging/export                | VERIFIED locally within the scope above |
+| Duplicate, overbooking, deadline and invalid-input prevention | VERIFIED locally within the scope above |
 
 ## Remaining boundaries and production gates
 
@@ -46,7 +46,7 @@ The final suites include organizer lifecycle/cover/form operations, database con
 - Local registration confirmation is not external inbox acceptance. Event reminder/update/cancellation email producers, managed SMTP/domain authentication and bounce handling remain outside these results.
 - Certificate-management UI, durable job recovery, Arabic PDF fidelity, camera/offline checks, notification/billing gaps and the other audit gates remain open. Certificate PDF access is tested through the existing authorized API and verification link; no new download control was added. Previously issued certificates retain their separate revocation operation.
 - Production HTTPS, ingress/client-IP policy, key rotation, backup/restore, monitoring, contention/load and failover need acceptance. Prior local dependency timeouts are retained as limitations.
-- No deployment or subsequent phase was performed.
+- No deployment was performed. Phase 5 begins only after this local acceptance.
 
 ## Phase 4 files
 
@@ -68,6 +68,7 @@ The final suites include organizer lifecycle/cover/form operations, database con
 - `apps/web/test/registration-validation.test.ts`
 - `apps/web/test/registration-boundary.test.ts`
 - `apps/web/test/ui/event-workflows.spec.ts`
+- `apps/web/test/ui/auth.spec.ts` (scope a duplicate verification badge to the profile)
 - `docs/EVENTS.md`
 - `docs/REGISTRATIONS.md`
 - `docs/FINAL_AUDIT.md`

@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuthService, type AuthContext } from '../auth/auth.service';
 import { AuditService, type AuditContext } from '../auth/audit.service';
-import { normalizeEmail, randomToken, tokenHash } from '../auth/crypto';
+import { encryptPayload, normalizeEmail, randomToken, tokenHash } from '../auth/crypto';
 import { EmailService } from '../auth/email.service';
 import { PrismaService } from '../database/prisma.service';
 import { Prisma } from '../generated/prisma/client';
@@ -242,6 +242,7 @@ export class RegistrationsService {
             eventId: event.id,
             attendeeEmail,
             attendeeName,
+            locale,
             ...(accountRegistration ? { userId: auth!.user.id } : {}),
             answers: { create: answers },
           },
@@ -261,28 +262,22 @@ export class RegistrationsService {
               : {}),
           },
         });
-        const guestTicketUrl = guestAccessToken
-          ? this.config.get('AUTH_APP_URL', { infer: true }) +
-            '/' +
-            locale +
-            '/guest-tickets/' +
-            ticket.id +
-            '?token=' +
-            guestAccessToken
-          : undefined;
+        if (guestAccessToken)
+          await tx.ticket.update({
+            where: { id: ticket.id },
+            data: {
+              guestAccessEncrypted: encryptPayload(
+                this.config.get('AUTH_SECRET', { infer: true }),
+                {
+                  ticketId: ticket.id,
+                  token: guestAccessToken,
+                },
+              ),
+            },
+          });
         const emailDelivery = await this.emails.enqueueRegistrationConfirmation(
           tx,
-          current ? current.user : { email: attendeeEmail, locale },
-          {
-            title: event.title,
-            startsAt: event.startsAt,
-            timezone: event.timezone,
-            locationType: event.locationType,
-            venue: event.venue,
-            onlineUrl: event.onlineUrl,
-          },
-          ticketCredential,
-          guestTicketUrl,
+          registration.id,
         );
         if (accountRegistration) {
           const arabic = locale === 'ar';

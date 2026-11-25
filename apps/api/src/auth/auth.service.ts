@@ -271,7 +271,7 @@ export class AuthService {
         if (registration.ticket)
           await tx.ticket.update({
             where: { id: registration.ticket.id },
-            data: { guestAccessHash: null, guestAccessExpiresAt: null },
+            data: { guestAccessHash: null, guestAccessExpiresAt: null, guestAccessEncrypted: null },
           });
         claimed++;
       }

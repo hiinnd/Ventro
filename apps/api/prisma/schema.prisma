@@ -38,6 +38,10 @@ enum EmailKind {
   PASSWORD_CHANGED
   ORGANIZATION_INVITE
   EVENT_NOTIFICATION
+  EVENT_REMINDER
+  EVENT_UPDATED
+  EVENT_CANCELLED
+  CERTIFICATE_NOTIFICATION
 }
 
 enum NotificationKind {
@@ -250,9 +254,11 @@ model Event {
   certificateTemplates CertificateTemplate[]
   certificates         Certificate[]
   notifications        Notification[]
+  emailCampaigns       EmailCampaign[]
 
   @@index([organizationId, updatedAt])
   @@index([status, visibility, startsAt])
+  @@index([status, startsAt])
   @@index([categoryId])
 }
 
@@ -357,6 +363,7 @@ model Registration {
   userId        String?            @db.Uuid
   attendeeEmail String             @db.VarChar(254)
   attendeeName  String             @default("") @db.VarChar(100)
+  locale        String             @default("en") @db.VarChar(2)
   status        RegistrationStatus @default(CONFIRMED)
   createdAt     DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime           @updatedAt @db.Timestamptz(3)
@@ -365,6 +372,7 @@ model Registration {
   answers       RegistrationAnswer[]
   ticket        Ticket?
   certificates  Certificate[]
+  emailOutbox   EmailOutbox[]
 
   @@unique([eventId, userId])
   @@unique([eventId, attendeeEmail])
@@ -380,6 +388,7 @@ model Ticket {
   credential        String            @unique @db.VarChar(64)
   guestAccessHash   String?           @unique @db.Char(64)
   guestAccessExpiresAt DateTime?      @db.Timestamptz(3)
+  guestAccessEncrypted String?
   revokedAt         DateTime?         @db.Timestamptz(3)
   createdAt         DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
@@ -510,6 +519,10 @@ model Certificate {
   status            CertificateStatus @default(PENDING)
   issuedAt          DateTime?         @db.Timestamptz(3)
   generatedAt       DateTime?         @db.Timestamptz(3)
+  generationAttempts Int             @default(0)
+  generationLeaseUntil DateTime?     @db.Timestamptz(3)
+  generationLeaseToken String?       @db.Uuid
+  generationNextAttemptAt DateTime   @default(now()) @db.Timestamptz(3)
   revokedAt         DateTime?         @db.Timestamptz(3)
   revocationReason  String            @default("") @db.VarChar(500)
   pdfData           Bytes?
@@ -519,9 +532,11 @@ model Certificate {
   event             Event             @relation(fields: [eventId], references: [id], onDelete: Cascade)
   registration      Registration      @relation(fields: [registrationId], references: [id], onDelete: Cascade)
   template          CertificateTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  emailOutbox       EmailOutbox[]
 
   @@unique([registrationId, templateId])
   @@index([eventId, status])
+  @@index([status, generationNextAttemptAt])
   @@index([organizationId, createdAt])
 }
 
@@ -608,6 +623,9 @@ model EmailOutbox {
   id               String                  @id @default(uuid()) @db.Uuid
   userId           String?                 @db.Uuid
   invitationId     String?                 @db.Uuid
+  registrationId   String?                 @db.Uuid
+  certificateId    String?                 @db.Uuid
+  dedupeKey        String?                 @unique @db.VarChar(200)
   kind             EmailKind
   encryptedPayload String
   tokenHash        String?                 @db.Char(64)
@@ -615,15 +633,40 @@ model EmailOutbox {
   attempts         Int                     @default(0)
   nextAttemptAt    DateTime                @default(now()) @db.Timestamptz(3)
   leaseUntil       DateTime?               @db.Timestamptz(3)
+  leaseToken       String?                 @db.Uuid
   expiresAt        DateTime                @db.Timestamptz(3)
   createdAt        DateTime                @default(now()) @db.Timestamptz(3)
   sentAt           DateTime?               @db.Timestamptz(3)
+  providerAcceptedAt DateTime?             @db.Timestamptz(3)
+  providerMessageId String?                @db.VarChar(320)
+  providerResponseCode String?             @db.VarChar(3)
+  lastFailureCode  String?                 @db.VarChar(40)
   user             User?                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   invitation       OrganizationInvitation? @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  registration     Registration?           @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  certificate      Certificate?            @relation(fields: [certificateId], references: [id], onDelete: Cascade)
 
   @@index([status, nextAttemptAt])
   @@index([userId])
   @@index([invitationId])
+  @@index([registrationId])
+  @@index([certificateId])
+}
+
+// Durable, bounded fan-out: event mutations never loop over every attendee.
+model EmailCampaign {
+  id                   String    @id @default(uuid()) @db.Uuid
+  dedupeKey            String    @unique @db.VarChar(200)
+  eventId              String    @db.Uuid
+  kind                 EmailKind
+  scheduledStart       DateTime? @db.Timestamptz(3)
+  cursorRegistrationId String?   @db.Uuid
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt          DateTime? @db.Timestamptz(3)
+  event                Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([completedAt, createdAt])
+  @@index([eventId, kind, scheduledStart])
 }
 
 model NotificationPreference {
