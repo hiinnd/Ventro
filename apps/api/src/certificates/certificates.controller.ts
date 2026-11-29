@@ -3,6 +3,8 @@ import {
   Controller,
   Get,
   HttpCode,
+  Header,
+  Query,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -28,22 +30,28 @@ import {
   PassportVisibilityDto,
   RevokeCertificateDto,
   SaveCertificateTemplateDto,
+  CertificatePageQuery,
 } from './certificates.dto';
 
 const uuid = new ParseUUIDPipe({ version: '4' });
 
 @ApiTags('Certificates')
 @Controller()
+@UseGuards(AuthRateGuard)
+@AuthRate('public-proof')
 export class CertificatesPublicController {
   constructor(private readonly certificates: CertificatesService) {}
 
-  @Get('certificates/verify/:verificationId') verify(
+  @Get('certificates/verify/:verificationId') @Header('Cache-Control', 'no-store') verify(
     @Param('verificationId', uuid) verificationId: string,
   ) {
     return this.certificates.verify(verificationId);
   }
-  @Get('passports/:slug') publicPassport(@Param('slug') slug: string) {
-    return this.certificates.publicPassport(slug);
+  @Get('passports/:slug') @Header('Cache-Control', 'no-store') publicPassport(
+    @Param('slug') slug: string,
+    @Query() query: CertificatePageQuery,
+  ) {
+    return this.certificates.publicPassport(slug, query);
   }
 }
 
@@ -54,11 +62,17 @@ export class CertificatesPublicController {
 export class CertificatesController {
   constructor(private readonly certificates: CertificatesService) {}
 
-  @Get('certificates/me') mine(@Req() request: AuthRequest) {
-    return this.certificates.mine(authenticated(request));
+  @Get('certificates/me') @Header('Cache-Control', 'private, no-store') mine(
+    @Req() request: AuthRequest,
+    @Query() query: CertificatePageQuery,
+  ) {
+    return this.certificates.mine(authenticated(request), query);
   }
-  @Get('certificates/me/passport') myPassport(@Req() request: AuthRequest) {
-    return this.certificates.myPassport(authenticated(request));
+  @Get('certificates/me/passport') @Header('Cache-Control', 'private, no-store') myPassport(
+    @Req() request: AuthRequest,
+    @Query() query: CertificatePageQuery,
+  ) {
+    return this.certificates.myPassport(authenticated(request), query);
   }
   @Patch('certificates/me/passport') @AuthRate('profile') updatePassport(
     @Req() request: AuthRequest,
@@ -78,7 +92,17 @@ export class CertificatesController {
       'attachment; filename="ventro-certificate-' + certificate.verificationId + '.pdf"',
     );
     response.setHeader('Cache-Control', 'private, no-store');
-    response.send(certificate.pdfData);
+    response.send(Buffer.from(certificate.pdfData));
+  }
+  @Get('organizations/:organizationId/events/:eventId/certificates')
+  @Header('Cache-Control', 'private, no-store')
+  organizationCertificates(
+    @Req() request: AuthRequest,
+    @Param('organizationId', uuid) org: string,
+    @Param('eventId', uuid) eventId: string,
+    @Query() query: CertificatePageQuery,
+  ) {
+    return this.certificates.organizationCertificates(authenticated(request), org, eventId, query);
   }
   @Get('organizations/:organizationId/events/:eventId/certificate-templates') templates(
     @Req() request: AuthRequest,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 export * from './engagement';
+export * from './certificates';
 
 export const healthResponseSchema = z.object({
   status: z.enum(['ok', 'degraded']),

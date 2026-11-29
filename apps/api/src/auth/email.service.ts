@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { PrismaService } from '../database/prisma.service';
-import type { EmailKind, EmailOutbox, Prisma } from '../generated/prisma/client';
+import { Prisma, type EmailKind, type EmailOutbox } from '../generated/prisma/client';
+import { validCertificate } from '../certificates/eligibility';
 import type { Environment } from '../config/environment';
 import { RedisService } from '../redis/redis.service';
 import { decryptPayload, encryptPayload, randomToken, tokenHash } from './crypto';
@@ -253,10 +254,10 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
     }
     let link: string | undefined;
     if (certificateNotice) {
-      const certificate = await tx.certificate.findFirst({
-        where: { id: certificateId ?? '', registrationId, status: 'GENERATED', revokedAt: null },
-        select: { verificationId: true },
-      });
+      if (!certificateId) return null;
+      const [certificate] = await tx.$queryRaw<Array<{ verificationId: string }>>(
+        Prisma.sql`SELECT c."verificationId" FROM "Certificate" c WHERE c."id"=${certificateId}::uuid AND c."registrationId"=${registrationId}::uuid AND ${validCertificate()}`,
+      );
       if (!certificate) return null;
       link = this.appUrl(locale, '/certificates/verify/' + certificate.verificationId);
     } else if (user) {

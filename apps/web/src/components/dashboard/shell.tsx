@@ -37,6 +37,7 @@ import { OrganizerRegistrations } from '../registrations/organizer-registrations
 import { CheckInPanel } from '../ticketing/check-in-panel';
 import { OrganizerEngagement } from '../engagement/organizer-engagement';
 import { PassportPanel } from '../certificates/passport';
+import { OrganizerCertificates } from '../certificates/organizer-certificates';
 import { EventAssistant } from '../ai/assistant';
 
 function OrganizerNavigation({
@@ -199,10 +200,15 @@ export function OrganizerDashboard({
                           'Your organization’s identity, preferences and private logo.',
                           'هوية مؤسستك وتفضيلاتها وشعارها الخاص.',
                         )
-                      : t(
-                          'An upcoming part of your connected event workspace.',
-                          'قسم قادم ضمن مساحة فعالياتك المتصلة.',
-                        )}
+                      : section === 'certificates'
+                        ? t(
+                            'Manage attendance-based certificates and your verified history.',
+                            'أدر شهادات الحضور واطّلع على سجلك الموثق.',
+                          )
+                        : t(
+                            'An upcoming part of your connected event workspace.',
+                            'قسم قادم ضمن مساحة فعالياتك المتصلة.',
+                          )}
               </span>
             </div>
             <Badge variant={ready ? 'success' : 'warning'}>
@@ -233,7 +239,14 @@ export function OrganizerDashboard({
               organization={organization}
             />
           ) : section === 'certificates' ? (
-            <PassportPanel />
+            <>
+              <OrganizerCertificates
+                key={organization.id}
+                organization={organization}
+                locale={locale}
+              />
+              <PassportPanel />
+            </>
           ) : section === 'team' ? (
             <Team locale={locale} organization={organization} currentUserId={session.user.id} />
           ) : section === 'settings' ? (

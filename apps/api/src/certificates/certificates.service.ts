@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -6,7 +7,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { Queue, Worker } from 'bullmq';
-import PDFDocument from 'pdfkit';
+import { certificatePdf, type CertificatePdfInput } from './certificate.pdf';
 import { randomUUID } from 'node:crypto';
 import { PinoLogger } from 'nestjs-pino';
 import { EmailService } from '../auth/email.service';
@@ -18,10 +19,12 @@ import { Prisma } from '../generated/prisma/client';
 import { OrganizationService } from '../organizations/organization.service';
 import type { Environment } from '../config/environment';
 import type {
+  CertificatePageQuery,
   PassportVisibilityDto,
   RevokeCertificateDto,
   SaveCertificateTemplateDto,
 } from './certificates.dto';
+import { eligibleRegistrations, validCertificate } from './eligibility';
 
 const templateView = (row: {
   id: string;
@@ -176,6 +179,14 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
       });
       if (!event) throw new NotFoundException('Event not found');
       const sessions = input.requiredSessionIds ?? [];
+      if (
+        !input.name.trim() ||
+        !Number.isFinite(input.learningHours ?? 0) ||
+        (input.learningHours ?? 0) < 0 ||
+        (input.learningHours ?? 0) > 1000 ||
+        new Set(sessions).size !== sessions.length
+      )
+        throw new BadRequestException('Invalid certificate rules');
       const valid = new Set(event.sessions.map((session) => session.id));
       if (sessions.some((id) => !valid.has(id)))
         throw new ConflictException('Required sessions must belong to this event');
@@ -202,46 +213,6 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async eligible(tx: Prisma.TransactionClient, templateId: string, registrationId: string) {
-    const template = await tx.certificateTemplate.findUnique({
-      where: { id: templateId },
-      include: { event: { select: { id: true, organizationId: true, title: true, endsAt: true } } },
-    });
-    const registration = await tx.registration.findUnique({
-      where: { id: registrationId },
-      include: { ticket: { select: { id: true } } },
-    });
-    if (
-      !template ||
-      !registration ||
-      registration.eventId !== template.eventId ||
-      registration.status !== 'CONFIRMED'
-    )
-      return null;
-    if (!template.event.endsAt || template.event.endsAt > new Date()) return null;
-    if (
-      template.requiresEventCheckIn &&
-      (!registration.ticket ||
-        !(await tx.checkIn.findFirst({
-          where: { eventId: template.eventId, ticketId: registration.ticket.id },
-          select: { id: true },
-        })))
-    )
-      return null;
-    const required = Array.isArray(template.requiredSessionIds)
-      ? template.requiredSessionIds.filter((id): id is string => typeof id === 'string')
-      : [];
-    if (
-      required.length &&
-      (!registration.ticket ||
-        (await tx.sessionAttendance.count({
-          where: { ticketId: registration.ticket.id, sessionId: { in: required } },
-        })) !== required.length)
-    )
-      return null;
-    return { template, registration };
-  }
-
   async issueEligible(
     auth: AuthContext,
     organizationId: string,
@@ -249,121 +220,41 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
     templateId: string,
     context: AuditContext,
   ) {
-    const issued = await this.orgs.withTenant(auth, organizationId, 'events:write', async (tx) => {
+    return this.orgs.withTenant(auth, organizationId, 'events:write', async (tx) => {
       const template = await tx.certificateTemplate.findFirst({
         where: { id: templateId, eventId, organizationId, active: true },
         select: { id: true },
       });
       if (!template) throw new NotFoundException('Certificate template not found');
-      const registrations = await tx.registration.findMany({
-        where: { eventId, status: 'CONFIRMED' },
-        select: { id: true },
-      });
-      const created: string[] = [];
-      for (const registration of registrations) {
-        const eligibility = await this.eligible(tx, templateId, registration.id);
-        if (!eligibility) continue;
-        const existing = await tx.certificate.findUnique({
-          where: { registrationId_templateId: { registrationId: registration.id, templateId } },
-          select: { id: true, status: true, revokedAt: true },
-        });
-        if (existing) {
-          if (existing.status === 'FAILED' && !existing.revokedAt) {
-            await tx.certificate.update({
-              where: { id: existing.id },
-              data: {
-                status: 'PENDING',
-                generationAttempts: 0,
-                generationLeaseToken: null,
-                generationLeaseUntil: null,
-                generationNextAttemptAt: new Date(),
-              },
-            });
-            created.push(existing.id);
-          }
-          continue;
-        }
-        const certificate = await tx.certificate.create({
-          data: {
-            organizationId,
-            eventId,
-            registrationId: registration.id,
-            templateId,
-            recipientName: eligibility.registration.attendeeName,
-            eventTitle: eligibility.template.event.title,
-            learningHours: eligibility.template.learningHours,
-          },
-        });
-        created.push(certificate.id);
-      }
+      // Set-based eligibility and insertion avoid a query/transaction per attendee.
+      // PENDING rows remain the existing durable BullMQ generation intents.
+      const [result] = await tx.$queryRaw<Array<{ queued: number }>>(Prisma.sql`
+        WITH eligible AS (${eligibleRegistrations({ templateId, eventId, organizationId })}),
+        retried AS (UPDATE "Certificate" c SET "status"='PENDING', "generationAttempts"=0,
+          "generationLeaseToken"=NULL, "generationLeaseUntil"=NULL, "generationNextAttemptAt"=NOW(),
+          "recipientName"=e."attendeeName", "eventTitle"=e."title", "learningHours"=e."learningHours", "updatedAt"=NOW()
+          FROM eligible e WHERE c."registrationId"=e."id" AND c."templateId"=e."templateId"
+          AND c."organizationId"=e."organizationId" AND c."eventId"=e."eventId"
+          AND c."status"='FAILED' AND c."revokedAt" IS NULL RETURNING c."id"),
+        inserted AS (INSERT INTO "Certificate" ("id","verificationId","organizationId","eventId","registrationId","templateId","recipientName","eventTitle","learningHours","updatedAt")
+          SELECT gen_random_uuid(),gen_random_uuid(),e."organizationId",e."eventId",e."id",e."templateId",e."attendeeName",e."title",e."learningHours",NOW() FROM eligible e
+          ON CONFLICT ("registrationId","templateId") DO NOTHING RETURNING "id")
+        SELECT ((SELECT COUNT(*) FROM retried)+(SELECT COUNT(*) FROM inserted))::int AS queued`);
+      const queued = result?.queued ?? 0;
       await this.audit.write(
         'CERTIFICATES_ISSUANCE_REQUESTED',
         auth.user.id,
         context,
-        { eventId, templateId, count: created.length },
+        { eventId, templateId, count: queued },
         tx,
         organizationId,
       );
-      return created;
+      return { queued };
     });
-    // PENDING rows are durable intents; the reconciler also survives Redis loss/restarts.
-    return { queued: issued.length };
   }
 
-  private pdf(certificate: {
-    recipientName: string;
-    eventTitle: string;
-    learningHours: number;
-    verificationId: string;
-    issuedAt: Date;
-    organization: { name: string };
-    template: { name: string; body: string };
-  }) {
-    return new Promise<Buffer>((resolve, reject) => {
-      const doc = new PDFDocument({ size: 'A4', margin: 72 });
-      const chunks: Buffer[] = [];
-      doc.on('data', (chunk: Buffer) => chunks.push(chunk));
-      doc.on('end', () => resolve(Buffer.concat(chunks)));
-      doc.on('error', reject);
-      doc
-        .fillColor('#101B35')
-        .fontSize(28)
-        .text(certificate.organization.name, { align: 'center' });
-      doc.moveDown(2).fontSize(20).text('Certificate of Achievement', { align: 'center' });
-      doc
-        .moveDown()
-        .fontSize(12)
-        .fillColor('#252B42')
-        .text('This certifies that', { align: 'center' });
-      doc
-        .moveDown(0.5)
-        .fontSize(24)
-        .fillColor('#101B35')
-        .text(certificate.recipientName, { align: 'center' });
-      doc.moveDown().fontSize(12).fillColor('#252B42').text('has completed', { align: 'center' });
-      doc
-        .moveDown(0.5)
-        .fontSize(17)
-        .fillColor('#9B8CFF')
-        .text(certificate.eventTitle, { align: 'center' });
-      if (certificate.template.body)
-        doc
-          .moveDown()
-          .fontSize(11)
-          .fillColor('#252B42')
-          .text(certificate.template.body, { align: 'center' });
-      doc
-        .moveDown(2)
-        .fontSize(10)
-        .text('Learning hours: ' + certificate.learningHours, { align: 'center' });
-      doc.text('Issued: ' + certificate.issuedAt.toISOString().slice(0, 10), { align: 'center' });
-      doc
-        .moveDown()
-        .fillColor('#5b5f72')
-        .fontSize(8)
-        .text('Verification ID: ' + certificate.verificationId, { align: 'center' });
-      doc.end();
-    });
+  private pdf(certificate: CertificatePdfInput) {
+    return certificatePdf(certificate);
   }
   private async generatePdf(certificateId: string) {
     const certificate = await this.db.$transaction(async (tx) => {
@@ -381,29 +272,30 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
         include: {
           organization: { select: { name: true } },
           template: { select: { name: true, body: true } },
+          registration: { select: { locale: true, user: { select: { locale: true } } } },
         },
       });
     });
     if (!certificate) return;
     try {
       const issuedAt = certificate.issuedAt ?? new Date();
-      const pdfData = await this.pdf({ ...certificate, issuedAt });
+      const pdfData = await this.pdf({
+        ...certificate,
+        issuedAt,
+        locale: certificate.registration.user?.locale ?? certificate.registration.locale,
+      });
       await this.db.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${certificate.organizationId}::uuid FOR SHARE`;
         await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${certificate.eventId}::uuid FOR SHARE`;
-        const registration = await tx.registration.findFirst({
-          where: {
-            id: certificate.registrationId,
-            status: 'CONFIRMED',
-            ticket: { revokedAt: null },
-            event: { status: { not: 'CANCELLED' }, organization: { archivedAt: null } },
-          },
-          select: { id: true },
-        });
-        if (
-          !registration ||
-          !(await this.eligible(tx, certificate.templateId, certificate.registrationId))
-        ) {
+        const eligible = await tx.$queryRaw<Array<{ id: string }>>(
+          eligibleRegistrations({
+            templateId: certificate.templateId,
+            registrationId: certificate.registrationId,
+            eventId: certificate.eventId,
+            organizationId: certificate.organizationId,
+          }),
+        );
+        if (!eligible.length) {
           await tx.certificate.updateMany({
             where: {
               id: certificate.id,
@@ -462,6 +354,7 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
     input: RevokeCertificateDto,
     context: AuditContext,
   ) {
+    if (!input.reason.trim()) throw new BadRequestException('A revocation reason is required');
     return this.orgs.withTenant(auth, organizationId, 'events:state', async (tx) => {
       const certificate = await tx.certificate.findFirst({
         where: { id: certificateId, organizationId },
@@ -485,58 +378,92 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async mine(auth: AuthContext) {
-    return this.orgs.withVerifiedActor(auth, async (tx) => ({
-      items: (
-        await tx.certificate.findMany({
-          where: { registration: { userId: auth.user.id } },
-          include: { organization: { select: { name: true } } },
-          orderBy: { createdAt: 'desc' },
-        })
-      ).map((row) => ({
-        id: row.id,
-        verificationId: row.verificationId,
-        eventTitle: row.eventTitle,
-        organizationName: row.organization.name,
-        status: row.status,
+  private async certificateRows(
+    tx: Prisma.TransactionClient,
+    filter: Prisma.Sql,
+    query: CertificatePageQuery,
+  ) {
+    const limit = query.limit ?? 25;
+    const rows = await tx.$queryRaw<
+      Array<{
+        id: string;
+        verificationId: string;
+        recipientName: string;
+        eventTitle: string;
+        organizationName: string;
+        learningHours: number;
+        status: string;
+        issuedAt: Date | null;
+        revokedAt: Date | null;
+        valid: boolean;
+      }>
+    >(Prisma.sql`SELECT c."id",c."verificationId",c."recipientName",c."eventTitle",c."learningHours",
+      o."name" AS "organizationName",c."status",c."issuedAt",c."revokedAt",(${validCertificate()}) AS valid
+      FROM "Certificate" c JOIN "Organization" o ON o."id"=c."organizationId"
+      JOIN "Registration" r ON r."id"=c."registrationId"
+      WHERE ${filter} AND (${query.cursor ? Prisma.sql`(c."createdAt",c."id") < (SELECT c."createdAt",c."id" FROM "Certificate" c JOIN "Registration" r ON r."id"=c."registrationId" WHERE c."id"=${query.cursor}::uuid AND ${filter})` : Prisma.sql`true`})
+      ORDER BY c."createdAt" DESC,c."id" DESC LIMIT ${limit + 1}`);
+    return {
+      items: rows.slice(0, limit).map((row) => ({
+        ...row,
         issuedAt: row.issuedAt?.toISOString() ?? null,
         revokedAt: row.revokedAt?.toISOString() ?? null,
       })),
-    }));
+      nextCursor: rows.length > limit ? rows[limit - 1]!.id : null,
+    };
+  }
+  async mine(auth: AuthContext, query: CertificatePageQuery = {}) {
+    return this.orgs.withVerifiedActor(auth, (tx) =>
+      this.certificateRows(tx, Prisma.sql`r."userId"=${auth.user.id}::uuid`, query),
+    );
+  }
+  async organizationCertificates(
+    auth: AuthContext,
+    organizationId: string,
+    eventId: string,
+    query: CertificatePageQuery = {},
+  ) {
+    return this.orgs.withTenant(auth, organizationId, 'events:read', async (tx) => {
+      if (!(await tx.event.count({ where: { id: eventId, organizationId } })))
+        throw new NotFoundException('Event not found');
+      return this.certificateRows(
+        tx,
+        Prisma.sql`c."organizationId"=${organizationId}::uuid AND c."eventId"=${eventId}::uuid`,
+        query,
+      );
+    });
   }
   async download(auth: AuthContext, certificateId: string) {
     return this.orgs.withVerifiedActor(auth, async (tx) => {
-      const row = await tx.certificate.findFirst({
-        where: {
-          id: certificateId,
-          registration: { userId: auth.user.id },
-          status: 'GENERATED',
-          revokedAt: null,
-        },
-        select: { pdfData: true, verificationId: true },
-      });
+      const [row] = await tx.$queryRaw<Array<{ pdfData: Uint8Array; verificationId: string }>>(
+        Prisma.sql`SELECT c."pdfData",c."verificationId" FROM "Certificate" c JOIN "Registration" r ON r."id"=c."registrationId" WHERE c."id"=${certificateId}::uuid AND r."userId"=${auth.user.id}::uuid AND ${validCertificate()}`,
+      );
       if (!row?.pdfData) throw new NotFoundException('Certificate PDF is unavailable');
       return row;
     });
   }
   async verify(verificationId: string) {
-    const row = await this.db.certificate.findUnique({
-      where: { verificationId },
-      select: {
-        recipientName: true,
-        eventTitle: true,
-        issuedAt: true,
-        status: true,
-        revokedAt: true,
-        organization: { select: { name: true } },
-      },
-    });
+    const [row] = await this.db.$queryRaw<
+      Array<{
+        recipientName: string;
+        eventTitle: string;
+        organizationName: string;
+        issuedAt: Date | null;
+        revokedAt: Date | null;
+        valid: boolean;
+      }>
+    >(Prisma.sql`SELECT CASE WHEN c."issuedAt" IS NOT NULL THEN c."recipientName" ELSE '' END AS "recipientName",
+      CASE WHEN c."issuedAt" IS NOT NULL THEN c."eventTitle" ELSE '' END AS "eventTitle",
+      CASE WHEN c."issuedAt" IS NOT NULL THEN o."name" ELSE '' END AS "organizationName",
+      c."issuedAt",c."revokedAt",(${validCertificate()}) AS valid FROM "Certificate" c
+      JOIN "Organization" o ON o."id"=c."organizationId"
+      WHERE c."verificationId"=${verificationId}::uuid AND (c."status"='REVOKED' OR (c."status"='GENERATED' AND c."generatedAt" IS NOT NULL AND c."issuedAt" IS NOT NULL))`);
     if (!row) throw new NotFoundException('Certificate not found');
     return {
-      valid: row.status === 'GENERATED' && row.revokedAt === null,
+      valid: row.valid,
       recipientName: row.recipientName,
       eventTitle: row.eventTitle,
-      organizationName: row.organization.name,
+      organizationName: row.organizationName,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       revokedAt: row.revokedAt?.toISOString() ?? null,
     };
@@ -556,26 +483,64 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
     if (!current.settings) throw new ConflictException('Passport settings are unavailable');
     return { ...current, settings: current.settings };
   }
-  private async passportData(tx: Prisma.TransactionClient, passport: PassportRow) {
-    const certificates = await tx.certificate.findMany({
-      where: { registration: { userId: passport.userId }, status: 'GENERATED', revokedAt: null },
-      orderBy: { issuedAt: 'desc' },
-      select: {
-        id: true,
-        eventTitle: true,
-        issuedAt: true,
-        learningHours: true,
-        verificationId: true,
-      },
-    });
-    const attendance = await tx.checkIn.findMany({
-      where: {
-        ticket: { registration: { userId: passport.userId } },
-        event: { endsAt: { lt: new Date() } },
-      },
-      orderBy: { createdAt: 'desc' },
-      select: { createdAt: true, event: { select: { title: true } } },
-    });
+  private async passportData(
+    tx: Prisma.TransactionClient,
+    passport: PassportRow,
+    query: CertificatePageQuery = {},
+    publicOnly = false,
+  ) {
+    const limit = query.limit ?? 25;
+    const settings = passport.settings;
+    const includeCertificates = !publicOnly || settings.certificatesVisible;
+    const includeAttendance = !publicOnly || settings.eventsVisible || settings.attendanceVisible;
+    const includeHours = !publicOnly || settings.learningHoursVisible;
+    const certificateFilter = Prisma.sql`r."userId"=${passport.userId}::uuid AND ${validCertificate(publicOnly)}`;
+    const certificates = includeCertificates
+      ? await tx.$queryRaw<
+          Array<{
+            id: string;
+            eventTitle: string;
+            issuedAt: Date;
+            learningHours: number;
+            verificationId: string;
+          }>
+        >(Prisma.sql`
+      SELECT c."id",c."eventTitle",c."issuedAt",c."learningHours",c."verificationId"
+      FROM "Certificate" c JOIN "Registration" r ON r."id"=c."registrationId"
+      WHERE ${certificateFilter} AND (${query.certificateCursor ? Prisma.sql`(c."issuedAt",c."id") < (SELECT c."issuedAt",c."id" FROM "Certificate" c JOIN "Registration" r ON r."id"=c."registrationId" WHERE c."id"=${query.certificateCursor}::uuid AND ${certificateFilter})` : Prisma.sql`true`})
+      ORDER BY c."issuedAt" DESC,c."id" DESC LIMIT ${limit + 1}`)
+      : [];
+    const hours = includeHours
+      ? await tx.$queryRaw<
+          Array<{ total: number }>
+        >(Prisma.sql`SELECT COALESCE(SUM(c."learningHours"),0)::float8 AS total
+      FROM "Certificate" c JOIN "Registration" r ON r."id"=c."registrationId"
+      WHERE ${certificateFilter}`)
+      : [];
+    // A registration alone is not a verified achievement. Staff-recorded event
+    // or session attendance must exist, and revoked/cancelled sources disappear.
+    const attendanceQuery = Prisma.sql`SELECT e."id",e."title",e."endsAt",proof."checkedAt"
+      FROM "Registration" r JOIN "Ticket" k ON k."registrationId"=r."id"
+      JOIN "Event" e ON e."id"=r."eventId" JOIN "Organization" o ON o."id"=e."organizationId"
+      JOIN LATERAL (SELECT MIN(recorded) AS "checkedAt" FROM (
+        SELECT ci."createdAt" AS recorded FROM "CheckIn" ci WHERE ci."ticketId"=k."id" AND ci."eventId"=e."id"
+        UNION ALL SELECT sa."createdAt" FROM "SessionAttendance" sa JOIN "EventSession" es ON es."id"=sa."sessionId" WHERE sa."ticketId"=k."id" AND es."eventId"=e."id"
+      ) evidence) proof ON proof."checkedAt" IS NOT NULL
+      WHERE r."userId"=${passport.userId}::uuid AND r."status"='CONFIRMED' AND k."revokedAt" IS NULL
+      AND e."status" <> 'CANCELLED' AND e."endsAt" <= NOW() AND o."archivedAt" IS NULL
+      AND (${publicOnly ? Prisma.sql`e."visibility"='PUBLIC' AND e."status"='PUBLISHED'` : Prisma.sql`true`})`;
+    const attendance = includeAttendance
+      ? await tx.$queryRaw<
+          Array<{ id: string; title: string; endsAt: Date; checkedAt: Date }>
+        >(Prisma.sql`WITH attended AS (${attendanceQuery}) SELECT * FROM attended
+      WHERE ${query.attendanceCursor ? Prisma.sql`("endsAt","id") < (SELECT "endsAt","id" FROM attended WHERE "id"=${query.attendanceCursor}::uuid)` : Prisma.sql`true`}
+      ORDER BY "endsAt" DESC,"id" DESC LIMIT ${limit + 1}`)
+      : [];
+    const [count] = includeAttendance
+      ? await tx.$queryRaw<Array<{ total: number }>>(
+          Prisma.sql`SELECT COUNT(*)::int AS total FROM (${attendanceQuery}) attended`,
+        )
+      : [];
     return {
       slug: passport.slug,
       name: passport.user.name,
@@ -586,24 +551,27 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
         attendanceVisible: passport.settings.attendanceVisible,
         learningHoursVisible: passport.settings.learningHoursVisible,
       },
-      certificates: certificates.map((x) => ({
+      certificates: certificates.slice(0, limit).map((x) => ({
         ...x,
         issuedAt: x.issuedAt?.toISOString() ?? null,
       })),
-      completedEvents: attendance.map((x) => ({
-        title: x.event.title,
-        completedAt: x.createdAt.toISOString(),
+      completedEvents: attendance.slice(0, limit).map((x) => ({
+        title: x.title,
+        completedAt: x.endsAt.toISOString(),
       })),
-      attendance: attendance.map((x) => ({
-        title: x.event.title,
-        checkedInAt: x.createdAt.toISOString(),
+      attendance: attendance.slice(0, limit).map((x) => ({
+        title: x.title,
+        checkedInAt: x.checkedAt.toISOString(),
       })),
-      learningHours: certificates.reduce((sum, x) => sum + x.learningHours, 0),
+      completedEventsCount: count?.total ?? 0,
+      learningHours: hours[0]?.total ?? 0,
+      nextCertificateCursor: certificates.length > limit ? certificates[limit - 1]!.id : null,
+      nextAttendanceCursor: attendance.length > limit ? attendance[limit - 1]!.id : null,
     };
   }
-  async myPassport(auth: AuthContext) {
+  async myPassport(auth: AuthContext, query: CertificatePageQuery = {}) {
     return this.orgs.withVerifiedActor(auth, async (tx) =>
-      this.passportData(tx, await this.passport(tx, auth.user.id)),
+      this.passportData(tx, await this.passport(tx, auth.user.id), query),
     );
   }
   async updatePassport(auth: AuthContext, input: PassportVisibilityDto) {
@@ -611,19 +579,26 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
       const passport = await this.passport(tx, auth.user.id);
       await tx.passportVisibilitySettings.update({
         where: { passportId: passport.id },
-        data: input,
+        data: {
+          profileVisible: input.profileVisible,
+          eventsVisible: input.eventsVisible,
+          certificatesVisible: input.certificatesVisible,
+          attendanceVisible: input.attendanceVisible,
+          learningHoursVisible: input.learningHoursVisible,
+        },
       });
       return this.passportData(tx, await this.passport(tx, auth.user.id));
     });
   }
-  async publicPassport(slug: string) {
+  async publicPassport(slug: string, query: CertificatePageQuery = {}) {
+    if (!/^[a-z0-9-]{1,80}$/.test(slug)) throw new NotFoundException('Passport not found');
     return this.db.$transaction(async (tx) => {
       const passport = await tx.eventPassport.findUnique({
-        where: { slug },
+        where: { slug, user: { status: 'ACTIVE', emailVerifiedAt: { not: null } } },
         include: { settings: true, user: { select: { name: true } } },
       });
       if (!passport?.settings?.profileVisible) throw new NotFoundException('Passport not found');
-      const data = await this.passportData(tx, passport as never);
+      const data = await this.passportData(tx, passport as PassportRow, query, true);
       return {
         slug: data.slug,
         name: data.name,
@@ -631,6 +606,9 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
         completedEvents: passport.settings.eventsVisible ? data.completedEvents : [],
         attendance: passport.settings.attendanceVisible ? data.attendance : [],
         learningHours: passport.settings.learningHoursVisible ? data.learningHours : null,
+        completedEventsCount: passport.settings.eventsVisible ? data.completedEventsCount : 0,
+        nextCertificateCursor: data.nextCertificateCursor,
+        nextAttendanceCursor: data.nextAttendanceCursor,
       };
     });
   }

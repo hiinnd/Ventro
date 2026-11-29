@@ -20,7 +20,7 @@ The existing two-line modification in
 `apps/web/test/ui/cinematic.spec.ts` predates this audit and was preserved.
 Temporary diagnostic outputs remain ignored under `.local/phase1-audit/`.
 
-> **Subsequent updates:** Phases 2–6 implementation and verification are recorded at the end of this document. The latest Phase 6 update is dated 2026-11-29 above baseline `0ee9a47`; Phase 5 local acceptance also completed on 2026-11-29. The Phase 1 matrices below are a dated audit snapshot, not a claim that all listed defects remain unchanged.
+> **Subsequent updates:** Phases 2–7 implementation and verification are recorded at the end of this document. The latest Phase 7 update is dated 2026-11-29 above baseline `5250ec1`. The Phase 1 matrices below are a dated audit snapshot, not a claim that all listed defects remain unchanged.
 
 ## Scope, methodology, and limits
 
@@ -615,3 +615,38 @@ Initial browser failures exposed a real transport path bug and were retained as 
 4. Phase 5's external SMTP/staging/inbox acceptance remains explicitly deferred by the user; local Mailpit is capture only. Guest-only live interaction, offline engagement and pre-moderation are not implemented by this phase.
 
 The overall production verdict remains **NOT READY**. No deployment or next phase was performed.
+
+## Phase 7 — Certificates and Event Passport (2026-11-29)
+
+Baseline: `5250ec1`. Detailed rules, access policy, exact changed files and verification evidence are maintained in [PHASE7_CERTIFICATES_PASSPORT.md](PHASE7_CERTIFICATES_PASSPORT.md). The user explicitly approved necessary controls in the current design. Existing Passport panels and certificate layout are retained; no database schema/migration or main project records changed. The only new runtime dependency is `bidi-js@1.0.3`; the API embeds the existing brand's Arabic font with its OFL license to repair unreadable PDF glyphs.
+
+### Current implementation and findings addressed
+
+| Feature                                                | Status                                       | Supporting evidence                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Eligibility and staff-verified attendance              | VERIFIED in focused API scenarios            | `apps/api/src/certificates/eligibility.ts`, `certificates.service.ts`; completed/published event, active organization/account, confirmed registration, active ticket and real event/session proof; all required sessions must belong to the same event. Registration alone is insufficient. |
+| Certificate PDF, identifiers and notification          | IMPLEMENTED BUT NOT VERIFIED on final source | Actual EN/AR worker PDFs/local Mailpit scenarios passed before final RTL layout corrections. UUID uniqueness and durable generation are retained; final aggregate and PDF QA pending.                                                                                                       |
+| Protected download, public verification and revocation | VERIFIED in focused API scenarios            | Owner-only PDF relation, one-query current validity check, existing revocation fences, and public minimal proof. Issuer membership does not grant another participant's private PDF.                                                                                                        |
+| Organizer management and participant history (F13)     | IMPLEMENTED BUT NOT VERIFIED on final source | Existing certificate section gains current-style rules/issuance/retry/status/revocation tools; participant page gains actual history and protected downloads. EN browser lifecycle passed; final bilingual/accessibility regression pending.                                                |
+| Passport evidence, privacy and hours                   | IMPLEMENTED BUT NOT VERIFIED on final source | Server-derived event/session proof, separate opt-ins, private/unpublished event exclusion, owner status checks and scoped cursor lists. Existing sum of valid certificate credits is preserved; repeat issuance does not duplicate a template award. Final regression pending.              |
+| Production topology/load and external provider         | BLOCKED                                      | Environment/operator acceptance is unavailable or deferred; local tests are not a deployment, load benchmark or external inbox result.                                                                                                                                                      |
+
+- **F13:** Actual issuance/revocation and private history/download tools are connected to the existing services. Queued work is distinguished from generated PDF state; no activity or success is fabricated. Template rules are created through the existing model; no unrelated editor or page replacement was introduced.
+- **F21/F22:** Existing fenced durable recovery remains, with current eligibility rechecked at generation and a shared validity predicate on download, verification, Passport and email. Failed eligible intents can be retried without changing identity; revoked records cannot be resurrected.
+- **F24, certificate portion:** Locally bundled IBM Plex Sans Arabic, Unicode bidi runs, shaping without PDFKit's per-word cache, stable technical-value direction and bounded text continuation repair Arabic certificate rendering. English font/layout/colors remain. The separate ticket-PDF Arabic gap and previously stored artifacts are not silently rewritten.
+- **F38, certificate portion:** Exact relay methods/resources/query fields, UTF-8 request bounds, CSRF/origin checks, cookie forwarding, deadlines, safe PDF headers and successful-response schemas replace the permissive relay.
+- **S03/P03/P04, scoped portions:** Set-based issuance replaces repeated attendee eligibility queries. History and Passport detail queries are cursor-bounded and omit stored PDF bytes; counts/credit stay accurate across pages. Hidden public categories are not loaded; a separate read budget protects public proofs. Production capacity and retained F41/S02 session-limit behavior remain open.
+- **F07/T06, retained and extended:** Five writable privacy booleans stay exact, new copy is EN/AR, and protected/public proof pages use real source data and no-store handling. Privacy denial occurs before a streamed successful page. Timers/listeners clean up, and history refresh preserves unsaved privacy choices.
+
+### Verification
+
+Final acceptance is pending the final checks. Initial focused API scenarios passed 8/8 after correcting a fixture that attempted public registration into a private event. Added guest-notification, failed-retry and numeric-UUID layout checks await the expanded run. The earlier repository `pnpm check` passed with **37 API + 38 web unit tests** and production builds; a focused English browser lifecycle passed, followed by an Arabic lifecycle pass after scoping a duplicated demo-text selector to the actual main content. Final bilingual accessibility/regression and current PDF renders will be recorded here when complete. Earlier formatting, font-typing and fixture failures are retained in the Phase 7 report rather than counted as successful runs.
+
+### Production blockers and next steps
+
+1. Complete final API/browser/PDF acceptance before another phase; no source-file existence or mock response substitutes for evidence.
+2. Accept actual HTTPS/ingress/session rate behavior (retained F41/S02), managed queues, load/latency, alerts, secrets/key rotation and backup/restore. Local two-process and thirty-row scenarios are functional tests only.
+3. Preserve stored artifacts/history; review any historical Arabic PDFs before production use. Guest notices support verification; account ownership is required for private history/PDF. No new guest claim/recovery, private-event enrollment or PDF-signing system is represented as complete.
+4. External SMTP/staging/inbox acceptance remains deferred by the user. Retain wider billing, notification and other product/operator/privacy gates.
+
+The overall production verdict remains **NOT READY**. No launch or subsequent phase was performed.

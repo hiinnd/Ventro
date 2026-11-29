@@ -6,6 +6,7 @@ import { readServerSession } from './lib/auth/server';
 import { authApiUrl } from './lib/auth/server';
 import { authCookieHeader } from './lib/auth/routes';
 import { workspacePage } from './lib/organizations/routes';
+import { readCertificateVerification, readPublicPassport } from './lib/certificates/public';
 import {
   engagementRoomInfoSchema,
   hasOrganizationPermission,
@@ -60,6 +61,23 @@ export async function proxy(request: NextRequest) {
     /^[a-f0-9-]{36}$/.test(slug[2]!);
   const publicPassport =
     slug[0] === 'passports' && slug.length === 2 && /^[a-z0-9-]{1,80}$/.test(slug[1]!);
+  if (locale && (publicPassport || publicCertificate)) {
+    const proof = publicPassport
+      ? await readPublicPassport(slug[1]!, request.nextUrl.searchParams)
+      : await readCertificateVerification(slug[2]!);
+    if (proof.status !== 200)
+      return new NextResponse(
+        proof.status === 404
+          ? 'Not Found'
+          : locale === 'ar'
+            ? 'التحقق غير متاح مؤقتًا.'
+            : 'Verification temporarily unavailable.',
+        {
+          status: proof.status,
+          headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
+        },
+      );
+  }
   if (
     locale &&
     !pageFromSlug(slug) &&
@@ -184,6 +202,7 @@ export async function proxy(request: NextRequest) {
     }
   }
   const response = NextResponse.next({ request: { headers } });
+  if (publicPassport || publicCertificate) response.headers.set('Cache-Control', 'no-store');
   if (
     authPage ||
     workspace ||
