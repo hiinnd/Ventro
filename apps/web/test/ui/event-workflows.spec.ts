@@ -471,10 +471,22 @@ for (const locale of ['en', 'ar'] as const) {
         expect(pdf.headers()['content-type']).toContain('application/pdf');
         expect((await pdf.body()).subarray(0, 4).toString()).toBe('%PDF');
         await accountPage.goto('/' + locale + '/certificates');
-        await expect(
-          accountPage.getByRole('link', { name: t('Verify', 'تحقق'), exact: true }),
-        ).toBeVisible();
-        await accountPage.getByRole('link', { name: t('Verify', 'تحقق'), exact: true }).click();
+        const verifiedCertificates = accountPage.locator('.dash-panel').filter({
+          has: accountPage.getByRole('heading', {
+            name: t('Verified certificates', 'الشهادات الموثقة'),
+            exact: true,
+          }),
+        });
+        const verification = verifiedCertificates.getByRole('link', {
+          name: t('Verify', 'تحقق'),
+          exact: true,
+        });
+        await expect(verification).toBeVisible();
+        await expect(verification).toHaveAttribute(
+          'href',
+          '/' + locale + '/certificates/verify/' + certificate.verificationId,
+        );
+        await verification.click();
         await expect(accountPage.getByText(title, { exact: false })).toBeVisible();
         await dialog
           .getByRole('button', { name: t('Cancel event', 'إلغاء الفعالية'), exact: true })

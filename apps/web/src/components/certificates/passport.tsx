@@ -77,6 +77,7 @@ export function PassportPanel() {
         current
           ? {
               ...next,
+              settings: dirty.current ? current.settings : next.settings,
               certificates: [
                 ...new Map(
                   [...current.certificates, ...next.certificates].map((item) => [item.id, item]),
