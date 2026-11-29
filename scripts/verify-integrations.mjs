@@ -1,13 +1,16 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { spawn, execFileSync } from 'node:child_process';
+import { fork, spawn, execFileSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { readFileSync, openSync, writeFileSync, mkdirSync } from 'node:fs';
 mkdirSync('.local/phase2', { recursive: true });
 const req = createRequire(resolve('apps/api/package.json'));
 const { Client } = req('pg');
 const env = { ...req('dotenv').parse(readFileSync('.env')), ...process.env };
 const origin = 'http://127.0.0.1:3032';
+const realtime = process.argv.includes('--realtime');
+const testArguments = process.argv.slice(2).filter((argument) => argument !== '--realtime');
 const database = 'ventro_phase2_it_' + randomUUID().replaceAll('-', '');
 if (!/^ventro_phase2_it_[a-f0-9]{32}$/.test(database)) throw Error('Unexpected test database');
 const adminUrl = new URL(env.DATABASE_URL);
@@ -25,7 +28,7 @@ Object.assign(env, {
   API_HOST: '127.0.0.1',
   API_PORT: '4040',
   API_INTERNAL_URL: 'http://127.0.0.1:4040',
-  WEB_ORIGINS: origin + ',http://127.0.0.1:3000,http://localhost:3000',
+  WEB_ORIGINS: origin + ',http://localhost:3032,http://127.0.0.1:3000,http://localhost:3000',
   AUTH_APP_URL: origin,
   AUTH_RATE_NAMESPACE: 'phase2-' + randomUUID().slice(0, 8),
 });
@@ -57,6 +60,50 @@ try {
     }),
   );
   await ready(env.API_INTERNAL_URL + '/api/health');
+  if (realtime) {
+    const manifest = JSON.parse(readFileSync('apps/web/.next/routes-manifest.json', 'utf8'));
+    const rewrites = Array.isArray(manifest.rewrites)
+      ? manifest.rewrites
+      : Object.values(manifest.rewrites).flat();
+    const socket = rewrites.find((rewrite) => rewrite.source === '/socket.io');
+    if (!socket) throw Error('Build the same-origin Socket.IO rewrite before realtime tests');
+    const target = new URL(socket.destination);
+    if (!['localhost', '127.0.0.1'].includes(target.hostname) || target.username || target.password)
+      throw Error('Realtime browser verification requires a loopback rewrite target');
+    const port = Number(target.port || (target.protocol === 'https:' ? 443 : 80));
+    if (port !== 4040) {
+      // Refuse to take over an existing service; only an owned child may satisfy readiness.
+      await new Promise((done, reject) => {
+        const probe = createServer();
+        probe.once('error', () => reject(Error('Realtime fixture port is already in use')));
+        probe.listen(port, '127.0.0.1', () => probe.close(done));
+      });
+      const socketApi = fork(resolve('apps/api/test/integration-server.mjs'), [], {
+        env: { ...env, VENTRO_TEST_API_PORT: String(port) },
+        execArgv: [],
+        silent: true,
+      });
+      children.push(socketApi);
+      socketApi.stdout?.on('data', (value) =>
+        writeFileSync('.local/phase2/e2e-socket-api.log', value, { flag: 'a' }),
+      );
+      socketApi.stderr?.on('data', (value) =>
+        writeFileSync('.local/phase2/e2e-socket-api.log', value, { flag: 'a' }),
+      );
+      await new Promise((done, reject) => {
+        const timeout = setTimeout(() => reject(Error('Realtime fixture startup timeout')), 60000);
+        socketApi.once('message', (message) => {
+          clearTimeout(timeout);
+          if (message?.port === port) done();
+          else reject(Error('Unexpected realtime fixture readiness'));
+        });
+        socketApi.once('exit', () => {
+          clearTimeout(timeout);
+          reject(Error('Owned realtime API exited before readiness'));
+        });
+      });
+    }
+  }
   const webLog = openSync('.local/phase2/e2e-web.log', 'a');
   children.push(
     spawn(
@@ -90,9 +137,7 @@ try {
       'test',
       '--config',
       '../../.local/phase2/playwright.config.ts',
-      ...(process.argv.slice(2).length
-        ? process.argv.slice(2)
-        : ['integration-boundaries.spec.ts']),
+      ...(testArguments.length ? testArguments : ['integration-boundaries.spec.ts']),
     ],
     { cwd: resolve('apps/web'), env, stdio: 'inherit', windowsHide: true },
   );

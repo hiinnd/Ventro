@@ -1,17 +1,20 @@
-'use client';
-import { useState } from 'react';
-import { eventListSchema, type Locale, type Organization } from '@ventro/types';
+﻿'use client';
+import { useRef, useState } from 'react';
+import {
+  engagementEventOptionsSchema,
+  engagementPollSchema,
+  engagementQuestionSchema,
+  type EngagementPoll,
+  type EngagementQuestion,
+  type Locale,
+  type Organization,
+} from '@ventro/types';
 import { Button, Input } from '@ventro/ui';
 import { text } from '../../lib/marketing/site';
 import { DashboardFailure, DashboardSkeleton, useDashboardData } from '../dashboard/data';
-type Poll = {
-  id: string;
-  eventId: string;
-  question: string;
-  multiple: boolean;
-  status: string;
-  options: { id: string; label: string; votes: number }[];
-};
+import { useEngagementRoom } from '../../lib/engagement/use-room';
+import { engagementRequest } from '../../lib/engagement/client';
+
 export function OrganizerEngagement({
   locale,
   organization,
@@ -24,56 +27,80 @@ export function OrganizerEngagement({
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState('');
   const [multiple, setMultiple] = useState(false);
-  const [polls, setPolls] = useState<Poll[]>([]);
-  const [message, setMessage] = useState('');
+  const [actionMessage, setMessage] = useState('');
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
+  const live = useEngagementRoom(eventId, 'organizer', locale);
+  const { polls, questions } = live;
+  const message = live.message || actionMessage;
   const events = useDashboardData(
-    'organizations/' + organization.id + '/events',
-    eventListSchema,
+    'engagement/organizations/' + organization.id + '/events',
+    engagementEventOptionsSchema,
     undefined,
     true,
   );
-  const request = async (path: string, body?: object) => {
-    const r = await fetch('/api/engagement/' + path, {
-      method: body ? 'POST' : 'GET',
-      headers: body ? { 'Content-Type': 'application/json', 'X-Ventro-CSRF': '1' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (!r.ok) throw new Error();
-    return r.json();
-  };
-  async function load(id = eventId) {
-    if (!id) return;
+  async function action(operation: () => Promise<void>, success: string, failure: string) {
+    if (busy.current || !live.available) return;
+    busy.current = true;
+    setPending(true);
+    setMessage('');
     try {
-      setPolls((await request('events/' + id + '/polls')).items);
+      await operation();
+      setMessage(success);
     } catch {
-      setMessage(t('Unable to load engagement.', 'تعذر تحميل التفاعل.'));
+      setMessage(failure);
+    } finally {
+      busy.current = false;
+      setPending(false);
     }
   }
   async function create() {
-    try {
-      const poll = await request('events/' + eventId + '/polls', {
-        question,
-        options: options
-          .split(',')
-          .map((x) => x.trim())
-          .filter(Boolean),
-        multiple,
-      });
-      setPolls((rows) => [poll, ...rows]);
-      setQuestion('');
-      setOptions('');
-      setMessage(t('Poll created as a draft.', 'تم إنشاء الاستطلاع كمسودة.'));
-    } catch {
-      setMessage(t('Unable to create poll.', 'تعذر إنشاء الاستطلاع.'));
-    }
+    await action(
+      async () => {
+        const poll = await engagementRequest('events/' + eventId + '/polls', engagementPollSchema, {
+          question,
+          options: options
+            .split(/[,،]/u)
+            .map((value) => value.trim())
+            .filter(Boolean),
+          multiple,
+        });
+        live.update([poll]);
+        setQuestion('');
+        setOptions('');
+      },
+      t('Poll created as a draft.', 'تم إنشاء الاستطلاع كمسودة.'),
+      t('Unable to create poll.', 'تعذر إنشاء الاستطلاع.'),
+    );
   }
-  async function state(poll: Poll, action: 'launch' | 'close') {
-    try {
-      const next = await request('polls/' + poll.id + '/' + action, {});
-      setPolls((rows) => rows.map((x) => (x.id === poll.id ? next : x)));
-    } catch {
-      setMessage(t('Unable to update poll.', 'تعذر تحديث الاستطلاع.'));
-    }
+  async function state(poll: EngagementPoll, next: 'launch' | 'close') {
+    await action(
+      async () => {
+        live.update([
+          await engagementRequest('polls/' + poll.id + '/' + next, engagementPollSchema, {}),
+        ]);
+      },
+      t('Poll updated.', 'تم تحديث الاستطلاع.'),
+      t('Unable to update poll.', 'تعذر تحديث الاستطلاع.'),
+    );
+  }
+  async function moderate(item: EngagementQuestion, next: 'approve' | 'hide' | 'answer') {
+    await action(
+      async () => {
+        live.update(
+          [],
+          [
+            await engagementRequest(
+              'questions/' + item.id + '/' + next,
+              engagementQuestionSchema,
+              {},
+            ),
+          ],
+        );
+      },
+      t('Question updated.', 'تم تحديث السؤال.'),
+      t('Unable to update question.', 'تعذر تحديث السؤال.'),
+    );
   }
   return (
     <section className="grid gap-5">
@@ -87,9 +114,11 @@ export function OrganizerEngagement({
         {events.data && (
           <select
             value={eventId}
+            disabled={pending}
+            aria-label={t('Select event', 'اختر فعالية')}
             onChange={(e) => {
               setEventId(e.target.value);
-              void load(e.target.value);
+              setMessage('');
             }}
           >
             <option value="">{t('Select event', 'اختر فعالية')}</option>
@@ -123,7 +152,10 @@ export function OrganizerEngagement({
               />{' '}
               {t('Allow multiple choices', 'السماح باختيارات متعددة')}
             </label>
-            <Button disabled={!question || !options} onClick={() => void create()}>
+            <Button
+              disabled={pending || !live.available || !question.trim() || !options.trim()}
+              onClick={() => void create()}
+            >
               {t('Save poll', 'حفظ الاستطلاع')}
             </Button>
             {message && <p role="status">{message}</p>}
@@ -143,17 +175,51 @@ export function OrganizerEngagement({
                   ))}
                 </ul>
                 {poll.status === 'DRAFT' && (
-                  <Button onClick={() => void state(poll, 'launch')}>
+                  <Button disabled={pending} onClick={() => void state(poll, 'launch')}>
                     {t('Launch live', 'إطلاق مباشر')}
                   </Button>
                 )}
                 {poll.status === 'LIVE' && (
-                  <Button variant="outline" onClick={() => void state(poll, 'close')}>
+                  <Button
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => void state(poll, 'close')}
+                  >
                     {t('Close poll', 'إغلاق الاستطلاع')}
                   </Button>
                 )}
               </article>
             ))}
+          </div>
+          <div className="dash-panel">
+            <h3>{t('Audience questions', 'أسئلة الجمهور')}</h3>
+            {live.available && !questions.length && (
+              <p>{t('No audience questions yet.', 'لا توجد أسئلة من الجمهور بعد.')}</p>
+            )}
+            <ul className="grid gap-3 mt-5">
+              {questions.map((item) => (
+                <li key={item.id}>
+                  <strong>{item.content}</strong> · {item.votes} {t('votes', 'أصوات')}
+                  {item.answeredAt && ' ✓'}
+                  <div className="flex flex-wrap gap-3 mt-3">
+                    <Button
+                      variant="outline"
+                      disabled={pending}
+                      onClick={() => void moderate(item, item.hidden ? 'approve' : 'hide')}
+                    >
+                      {item.hidden ? t('Approve', 'اعتماد') : t('Hide question', 'إخفاء السؤال')}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      disabled={pending || Boolean(item.answeredAt)}
+                      onClick={() => void moderate(item, 'answer')}
+                    >
+                      {t('Mark answered', 'وضع علامة تمت الإجابة')}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         </>
       )}

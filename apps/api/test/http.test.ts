@@ -58,6 +58,7 @@ describe('HTTP infrastructure (dependency doubles; not live database verificatio
     ) as typeof import('../dist/app.module.js');
     const { EmailService } = requireCompiled('../dist/auth/email.service.js');
     const { CertificatesService } = requireCompiled('../dist/certificates/certificates.service.js');
+    const { EngagementGateway } = requireCompiled('../dist/engagement/engagement.gateway.js');
     const module = await Test.createTestingModule({
       imports: [AppModule],
       controllers: [ProbeController],
@@ -65,6 +66,8 @@ describe('HTTP infrastructure (dependency doubles; not live database verificatio
       .overrideProvider(EmailService)
       .useValue({})
       .overrideProvider(CertificatesService)
+      .useValue({})
+      .overrideProvider(EngagementGateway)
       .useValue({})
       .overrideProvider(PrismaService)
       .useValue(database)

@@ -284,6 +284,7 @@ model Poll {
   question    String     @db.VarChar(500)
   multiple    Boolean    @default(false)
   status      PollStatus @default(DRAFT)
+  revision    Int        @default(0)
   createdById String     @db.Uuid
   createdAt   DateTime   @default(now()) @db.Timestamptz(3)
   launchedAt  DateTime?  @db.Timestamptz(3)
@@ -320,6 +321,7 @@ model Question {
   eventId  String @db.Uuid
   userId   String @db.Uuid
   content  String @db.VarChar(1000)
+  revision Int @default(0)
   moderatedAt DateTime? @db.Timestamptz(3)
   answeredAt DateTime? @db.Timestamptz(3)
   createdAt DateTime @default(now()) @db.Timestamptz(3)

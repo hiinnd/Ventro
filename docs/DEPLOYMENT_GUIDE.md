@@ -23,6 +23,14 @@ VENTRO has **not** been deployed by this phase. This guide is a controlled deplo
 - Leave `AI_PROVIDER=disabled` unless a provider agreement, key, data-processing review, limit, and operator approval are complete.
 - Keep all seed variables empty and do not run development seed scripts in production.
 - Do not set a payment-provider credential until Phase 13 is complete and a verified provider is selected.
+- Set server-only `API_INTERNAL_URL` to the reachable API HTTP(S) origin **before building the web artifact**; the Socket.IO rewrite is compiled into that artifact. Never put credentials in this URL.
+- Use identical database, auth keys, `AUTH_RATE_NAMESPACE` and Redis settings on replicas of the same deployment; isolate these settings across environments.
+
+## Same-origin live engagement
+
+The browser connects to `/socket.io` on the website origin. The Next rewrite forwards it to `/socket.io/` on the API, preserving host-only session cookies without a cross-domain cookie change. The slashless browser URL avoids Next's trailing-slash redirect on WebSocket upgrades. Allow upgrades and long polling through ingress, or reproduce that exact path mapping directly to the API; do not redirect this transport endpoint.
+
+Redis carries ID-only invalidations between API replicas; each replica revalidates its local viewers before reading and emitting state. Polling connections require affinity to their owning API process. Local two-process tests do not verify the production ingress, managed Redis recovery, connection limits or capacity. Before release, test two browser clients on distinct API replicas, HTTP votes/moderation, offline reconnect, logout/role revocation and private-room denial through the actual HTTPS domain. See [PHASE6_LIVE_ENGAGEMENT.md](PHASE6_LIVE_ENGAGEMENT.md) for protocol and verification limits.
 
 ## Release sequence
 

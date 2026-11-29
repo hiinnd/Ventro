@@ -575,6 +575,9 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
       multiple: false,
     }).expect(201);
     await call(manager, 'post', 'engagement/polls/' + poll.body.id + '/launch').expect(200);
+    await call(participant, 'post', 'events/' + row.slug + '/registrations', { answers }).expect(
+      201,
+    );
     const question = await call(participant, 'post', 'engagement/events/' + row.id + '/questions', {
       content: 'Participant question',
     }).expect(201);

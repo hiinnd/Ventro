@@ -8,6 +8,8 @@ import {
   Post,
   Req,
   UseGuards,
+  Query,
+  NotFoundException,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import {
@@ -20,7 +22,7 @@ import {
   type AuthRequest,
 } from '../auth/auth.guards';
 import { OrganizationOriginGuard } from '../organizations/organization.guards';
-import { CreatePollDto, QuestionDto, VotePollDto } from './engagement.dto';
+import { CreatePollDto, QuestionDto, VotePollDto, EngagementViewQuery } from './engagement.dto';
 import { EngagementService } from './engagement.service';
 import { EngagementGateway } from './engagement.gateway';
 const uuid = new ParseUUIDPipe({ version: '4' });
@@ -33,6 +35,27 @@ export class EngagementController {
     private readonly engagement: EngagementService,
     private readonly gateway: EngagementGateway,
   ) {}
+  @Get('organizations/:organizationId/events') eventOptions(
+    @Req() r: AuthRequest,
+    @Param('organizationId', uuid) organizationId: string,
+  ) {
+    return this.engagement.eventOptions(authenticated(r), organizationId);
+  }
+  @Get('rooms/:slug') details(
+    @Req() r: AuthRequest,
+    @Param('slug') slug: string,
+    @Query() query: EngagementViewQuery,
+  ) {
+    if (!/^[a-z0-9-]{1,120}$/.test(slug)) throw new NotFoundException('Event room is unavailable');
+    return this.engagement.details(authenticated(r), slug, query.view ?? 'participant');
+  }
+  @Get('events/:eventId/state') state(
+    @Req() r: AuthRequest,
+    @Param('eventId', uuid) eventId: string,
+    @Query() query: EngagementViewQuery,
+  ) {
+    return this.engagement.state(authenticated(r), eventId, query.view ?? 'participant');
+  }
   @Get('events/:eventId/room') room(
     @Req() r: AuthRequest,
     @Param('eventId', uuid) eventId: string,
@@ -119,25 +142,49 @@ export class EngagementController {
       body.content,
       auditContext(r),
     );
-    this.gateway.emitQuestions(eventId, await this.engagement.questions(authenticated(r), eventId));
+    this.gateway.emitQuestion(eventId, question.id);
     return question;
   }
-  @Post('questions/:questionId/upvote') @HttpCode(200) @AuthRate('profile') upvote(
+  @Post('questions/:questionId/upvote') @HttpCode(200) @AuthRate('profile') async upvote(
     @Req() r: AuthRequest,
     @Param('questionId', uuid) id: string,
   ) {
-    return this.engagement.upvote(authenticated(r), id);
+    const result = await this.engagement.upvote(authenticated(r), id);
+    this.gateway.emitQuestion(result.eventId, id);
+    return result.questions;
   }
-  @Post('questions/:questionId/approve') @HttpCode(200) @AuthRate('org-write') approve(
+  @Post('questions/:questionId/approve') @HttpCode(200) @AuthRate('org-write') async approve(
     @Req() r: AuthRequest,
     @Param('questionId', uuid) id: string,
   ) {
-    return this.engagement.moderate(authenticated(r), id, 'approve', auditContext(r));
+    const question = await this.engagement.moderate(
+      authenticated(r),
+      id,
+      'approve',
+      auditContext(r),
+    );
+    this.gateway.emitQuestion(question.eventId, id);
+    return question;
   }
-  @Post('questions/:questionId/answer') @HttpCode(200) @AuthRate('org-write') answer(
+  @Post('questions/:questionId/answer') @HttpCode(200) @AuthRate('org-write') async answer(
     @Req() r: AuthRequest,
     @Param('questionId', uuid) id: string,
   ) {
-    return this.engagement.moderate(authenticated(r), id, 'answer', auditContext(r));
+    const question = await this.engagement.moderate(
+      authenticated(r),
+      id,
+      'answer',
+      auditContext(r),
+    );
+    this.gateway.emitQuestion(question.eventId, id);
+    return question;
+  }
+  @Post('questions/:questionId/hide') @HttpCode(200) @AuthRate('org-write') async hide(
+    @Req() r: AuthRequest,
+    @Param('questionId', uuid) id: string,
+  ) {
+    const question = await this.engagement.moderate(authenticated(r), id, 'hide', auditContext(r));
+    this.gateway.emitQuestion(question.eventId, id);
+    return question;
   }
 }

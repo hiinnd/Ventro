@@ -579,24 +579,16 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
         visibility: 'PUBLIC',
       },
     });
-    let locked!: () => void;
-    let release!: () => void;
-    const ready = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const change = db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${org.id}::uuid FOR UPDATE`;
-      await tx.organizationMember.update({
-        where: { organizationId_userId: { organizationId: org.id, userId: user.id } },
-        data: { role: 'PARTICIPANT' },
-      });
-      locked();
-      await gate;
-    });
-    await Promise.race([ready, change]);
+    // Keep fixture lock control outside Prisma's interactive-transaction timer.
+    // The application still uses its unchanged query deadline and must reject after commit.
+    const change = new Client({ connectionString: process.env.DATABASE_URL });
+    await change.connect();
+    await change.query('BEGIN');
+    await change.query('SELECT "id" FROM "Organization" WHERE "id" = $1 FOR UPDATE', [org.id]);
+    await change.query(
+      'UPDATE "OrganizationMember" SET "role" = \'PARTICIPANT\' WHERE "organizationId" = $1 AND "userId" = $2',
+      [org.id, user.id],
+    );
     const attempt = app
       .get(EngagementService)
       .createPoll(stale, event.id, 'Must not be created', ['A', 'B'], false, {});
@@ -614,9 +606,12 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
         return rows[0]?.waiting ? true : undefined;
       }, 1000);
     } finally {
-      release();
-      await change;
-      await outcome;
+      try {
+        await change.query('COMMIT');
+      } finally {
+        await change.end();
+        await outcome;
+      }
     }
     expect((await outcome).error).toMatchObject({ status: 404 });
     expect(await db.poll.count({ where: { eventId: event.id } })).toBe(0);

@@ -227,7 +227,11 @@ export function OrganizerDashboard({
           ) : section === 'attendees' ? (
             <CheckInPanel locale={locale} organization={organization} />
           ) : section === 'polls' ? (
-            <OrganizerEngagement locale={locale} organization={organization} />
+            <OrganizerEngagement
+              key={organization.id}
+              locale={locale}
+              organization={organization}
+            />
           ) : section === 'certificates' ? (
             <PassportPanel />
           ) : section === 'team' ? (

@@ -6,7 +6,7 @@ const database = new URL(process.env.DATABASE_URL);
 if (
   process.env.NODE_ENV !== 'test' ||
   !['127.0.0.1', 'localhost'].includes(database.hostname) ||
-  !/^\/ventro_org_it_[a-f0-9]{32}$/.test(database.pathname)
+  !/^\/ventro_(?:org|phase2)_it_[a-f0-9]{32}$/.test(database.pathname)
 )
   throw new Error('Isolated local organization test database required');
 const { NestFactory } = compiled('@nestjs/core');
@@ -30,7 +30,10 @@ try {
   app = await NestFactory.create(AppModule, { bufferLogs: true });
   app.useLogger(app.get(Logger));
   configureApp(app);
-  await app.listen(0, '127.0.0.1');
+  const testPort = Number(process.env.VENTRO_TEST_API_PORT ?? 0);
+  if (!Number.isInteger(testPort) || testPort < 0 || testPort > 65535)
+    throw new Error('Invalid owned test port');
+  await app.listen(testPort, '127.0.0.1');
   const address = app.getHttpServer().address();
   process.send?.({ port: address.port });
 } catch (error) {

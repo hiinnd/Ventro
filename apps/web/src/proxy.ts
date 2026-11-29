@@ -6,7 +6,11 @@ import { readServerSession } from './lib/auth/server';
 import { authApiUrl } from './lib/auth/server';
 import { authCookieHeader } from './lib/auth/routes';
 import { workspacePage } from './lib/organizations/routes';
-import { hasOrganizationPermission, organizationSchema } from '@ventro/types';
+import {
+  engagementRoomInfoSchema,
+  hasOrganizationPermission,
+  organizationSchema,
+} from '@ventro/types';
 
 // Reject before rendering so the app's loading boundary cannot stream HTTP 200.
 export async function proxy(request: NextRequest) {
@@ -108,6 +112,28 @@ export async function proxy(request: NextRequest) {
           status: 403,
           headers: { 'Cache-Control': 'no-store' },
         });
+      if (liveEventRoom || presenterEventRoom) {
+        const url = new URL('/api/v1/engagement/rooms/' + slug[1], authApiUrl('session'));
+        url.searchParams.set('view', presenterEventRoom ? 'presenter' : 'participant');
+        const room = await fetch(url, {
+          headers: { Cookie: authCookieHeader(request.headers.get('cookie')) },
+          cache: 'no-store',
+          redirect: 'error',
+          signal: AbortSignal.timeout(6000),
+        });
+        if ([401, 403, 404].includes(room.status))
+          return new NextResponse(
+            locale === 'ar'
+              ? 'الغرفة غير متاحة لهذا الحساب.'
+              : 'Room is unavailable for this account.',
+            {
+              status: room.status === 404 ? 404 : 403,
+              headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
+            },
+          );
+        if (!room.ok) throw new Error('Live room unavailable');
+        engagementRoomInfoSchema.parse(await room.json());
+      }
       if (workspace === 'team' || workspace === 'settings' || workspace === 'dashboard') {
         const upstream = await fetch(
           new URL('/api/v1/organizations/' + slug[1], authApiUrl('session')),

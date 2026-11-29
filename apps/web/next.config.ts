@@ -11,6 +11,18 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   images: { qualities: [75, 85], formats: ['image/webp'] },
+  async rewrites() {
+    const api = new URL(process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:4000');
+    if (!['http:', 'https:'].includes(api.protocol) || api.username || api.password)
+      throw new Error('API_INTERNAL_URL must be a credential-free HTTP(S) URL');
+    // Match the slashless browser URL before pages; preserve Engine.IO's trailing
+    // slash upstream without triggering Next's canonical-URL redirect on upgrades.
+    return {
+      beforeFiles: [{ source: '/socket.io', destination: api.origin + '/socket.io/' }],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
   async headers() {
     return [
       {

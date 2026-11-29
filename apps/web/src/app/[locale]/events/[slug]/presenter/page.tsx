@@ -1,6 +1,5 @@
 import { notFound } from 'next/navigation';
-import { eventSchema } from '@ventro/types';
-import { authApiUrl } from '../../../../../lib/auth/server';
+import { readEngagementRoom } from '../../../../../lib/engagement/server';
 import { PresenterResults } from '../../../../../components/engagement/presenter-results';
 
 export const dynamic = 'force-dynamic';
@@ -11,10 +10,7 @@ export default async function Page({
   params: Promise<{ locale: 'en' | 'ar'; slug: string }>;
 }) {
   const { locale, slug } = await params;
-  const response = await fetch(new URL('/api/v1/events/' + slug, authApiUrl('session')), {
-    cache: 'no-store',
-  });
-  if (!response.ok) notFound();
-  const event = eventSchema.parse(await response.json());
-  return <PresenterResults locale={locale} eventId={event.id} title={event.title} />;
+  const event = await readEngagementRoom(slug, 'presenter');
+  if (!event) notFound();
+  return <PresenterResults key={event.id} locale={locale} eventId={event.id} title={event.title} />;
 }

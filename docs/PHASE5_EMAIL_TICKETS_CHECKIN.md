@@ -1,6 +1,6 @@
 # Phase 5 — email, QR tickets and check-in
 
-Date: 2026-11-25 (Asia/Amman). Baseline: `a0ab1d9`.
+Implementation: 2026-11-25; final local acceptance: 2026-11-29 (Asia/Amman). Baseline: `a0ab1d9`.
 
 Scope: complete the existing registration/ticket/email/check-in infrastructure. Website layouts, ticket/PDF design, branding assets, translations, themes and navigation are preserved. The check-in component receives resource-cleanup and request-deduplication fixes only. No new public page or authentication system is introduced.
 
@@ -8,17 +8,17 @@ Phase 4 local acceptance completed first: 64 backend integration cases, the repo
 
 ## Implementation and evidence paths
 
-| Workflow                                                                                     | Implementation                                                                    | Verification status                                                                 |
-| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Guest/account registration → ticket → encrypted outbox                                       | `apps/api/src/registrations/registrations.service.ts`, `auth/email.service.ts`    | Final regression run pending                                                        |
-| Branded confirmation, reminder, update, cancellation, certificate, verification/reset emails | `apps/api/src/auth/email.templates.ts`, `src/assets/ventro-logo.svg`              | Seven template/acceptance contract unit cases passed; final full regression pending |
-| Redis/BullMQ retry, durable reconciliation and provider acceptance                           | `apps/api/src/auth/email.service.ts`, `redis/redis.service.ts`                    | Final regression run pending                                                        |
-| Ticket access, PDF and check-in permissions/duplicates/audit                                 | `apps/api/src/ticketing/ticketing.service.ts`, `ticketing.controller.ts`          | Final regression run pending                                                        |
-| Event email producers                                                                        | `apps/api/src/events/events.service.ts`, `EmailCampaign` model                    | Final regression run pending                                                        |
-| Certificate generation recovery → notification                                               | `apps/api/src/certificates/certificates.service.ts`                               | Final regression run pending                                                        |
-| Camera cleanup and pending requests                                                          | `apps/web/src/components/ticketing/check-in-panel.tsx`                            | Browser regression pending; physical camera acceptance not performed                |
-| Non-destructive schema upgrade                                                               | `apps/api/prisma/migrations/20261125000000_email_delivery_workflow/migration.sql` | Fresh isolated deployment exercised; legacy-row upgrade test pending                |
-| External provider/staging/inbox delivery                                                     | Environment/operator acceptance                                                   | BLOCKED: user explicitly selected local verification and deferred staging           |
+| Workflow                                                                                     | Implementation                                                                    | Verification status                                                           |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Guest/account registration → ticket → encrypted outbox                                       | `apps/api/src/registrations/registrations.service.ts`, `auth/email.service.ts`    | VERIFIED locally within the acceptance below                                  |
+| Branded confirmation, reminder, update, cancellation, certificate, verification/reset emails | `apps/api/src/auth/email.templates.ts`, `src/assets/ventro-logo.svg`              | VERIFIED locally: templates and acceptance below                              |
+| Redis/BullMQ retry, durable reconciliation and provider acceptance                           | `apps/api/src/auth/email.service.ts`, `redis/redis.service.ts`                    | VERIFIED locally within the acceptance below                                  |
+| Ticket access, PDF and check-in permissions/duplicates/audit                                 | `apps/api/src/ticketing/ticketing.service.ts`, `ticketing.controller.ts`          | VERIFIED locally within the acceptance below                                  |
+| Event email producers                                                                        | `apps/api/src/events/events.service.ts`, `EmailCampaign` model                    | VERIFIED locally within the acceptance below                                  |
+| Certificate generation recovery → notification                                               | `apps/api/src/certificates/certificates.service.ts`                               | VERIFIED locally within the acceptance below                                  |
+| Camera cleanup and pending requests                                                          | `apps/web/src/components/ticketing/check-in-panel.tsx`                            | VERIFIED in browser lifecycle tests; physical camera acceptance not performed |
+| Non-destructive schema upgrade                                                               | `apps/api/prisma/migrations/20261125000000_email_delivery_workflow/migration.sql` | VERIFIED: legacy upgrade and local record/history preservation                |
+| External provider/staging/inbox delivery                                                     | Environment/operator acceptance                                                   | BLOCKED: user explicitly selected local verification and deferred staging     |
 
 ## Email content
 
@@ -69,7 +69,10 @@ Deployment order: stop/drain old API email/certificate workers, back up and appl
 
 - Initial focused integration: 8/9 passed. One diagnostic assertion expected `ECONNREFUSED`; Nodemailer correctly wrapped it as `ESOCKET`. The assertion now accepts either documented connection-failure classification while still requiring no acceptance timestamp, retained encrypted intent, backoff and actual recovery.
 - Initial template unit run: 5/7 passed; two assertions incorrectly required a CTA on the password-changed security notice. Corrected to assert no action link for that notice. Subsequent focused run: **7/7 passed**.
-- Final integration, root check, browser, migration-upgrade and local upgrade evidence: pending. No passing result is inferred from existing files.
+- `pnpm check` passed (exit 0): brand integrity, formatting, ESLint, workspace type checks, **37 API + 27 web unit tests**, and API/Next.js production builds (`.local/phase5/check.log`, `.exit`). Follow-up test type checking and focused lint passed after later edits.
+- **75 scoped integration scenarios accepted across runs:** 74 passed in the resumed aggregate; a contention-sensitive permission-revocation case passed its focused rerun after moving only fixture lock control to a native PostgreSQL client. The aggregate itself exited 1; that timeout and earlier timer/assertion failures remain documented. Production query deadlines and authorization assertions were not relaxed (`integration-final.log`, `auth-barrier-rerun.log`, exit 0 for the rerun).
+- **23/23 browser tests passed**, exit 0, including EN/AR camera cleanup and the prior organizer/guest/account/auth/tenant flows (`browser-final.log`, `.exit`). No external inbox or physical camera acceptance is claimed.
+- Legacy-row migration upgrade passed (`migration-test.log`, `.exit`). Local deployment preserved fingerprints across the 33 pre-existing tables and all prior migration records, increasing migration count from 10 to 11 (`local-migration-result.json`). No prior migration file was changed.
 
 ## Remaining production blockers
 
@@ -82,7 +85,7 @@ Deployment order: stop/drain old API email/certificate workers, back up and appl
 
 Application/configuration: `.env.example`; `apps/api/nest-cli.json`; `apps/api/package.json`; `pnpm-lock.yaml`; `apps/api/prisma/schema.prisma`; `apps/api/prisma/migrations/20261125000000_email_delivery_workflow/migration.sql`; `apps/api/src/assets/ventro-logo.svg`; `apps/api/src/auth/{auth.service.ts,email.service.ts,email.templates.ts}`; `apps/api/src/config/environment.ts`; `apps/api/src/events/events.service.ts`; `apps/api/src/registrations/registrations.service.ts`; `apps/api/src/ticketing/ticketing.service.ts`; `apps/api/src/certificates/certificates.service.ts`; `apps/web/src/components/ticketing/check-in-panel.tsx`.
 
-Tests: `apps/api/test/{email-templates.test.ts,email-workflow.integration.ts,email-migration.integration.ts,environment.test.ts,registrations.integration.ts}`; `apps/web/test/ui/ticket-checkin.spec.ts`. The existing certificate race fixture pauses its isolated certificate queue, supplies the new constructor dependencies and establishes actual attendance/eligibility before forcing revocation during rendering. Phase 4 test corrections carried forward in `apps/web/test/ui/{auth.spec.ts,event-workflows.spec.ts}`.
+Tests: `apps/api/test/{email-templates.test.ts,email-workflow.integration.ts,email-migration.integration.ts,environment.test.ts,registrations.integration.ts,auth.integration.ts}`; `apps/web/test/ui/ticket-checkin.spec.ts`. The existing certificate race fixture pauses its isolated certificate queue, supplies the new constructor dependencies and establishes actual attendance/eligibility before forcing revocation during rendering. The permission-revocation race fixture uses a native PostgreSQL client to control the blocker without expiring its own Prisma fixture transaction; production deadlines and the permission assertion remain. Phase 4 test corrections carried forward in `apps/web/test/ui/{auth.spec.ts,event-workflows.spec.ts}`.
 
 Documentation: this file; `docs/FINAL_AUDIT.md`; `docs/PHASE4_EVENTS_REGISTRATION.md`; `docs/REGISTRATIONS.md`.
 

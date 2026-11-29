@@ -23,6 +23,12 @@ export class RedisService implements OnModuleDestroy {
   async ping(): Promise<void> {
     if ((await this.client.ping()) !== 'PONG') throw new Error('Redis did not respond to PING');
   }
+  publish(channel: string, message: string) {
+    return this.client.publish(channel, message);
+  }
+  createSubscriber() {
+    return this.client.duplicate({ maxRetriesPerRequest: 1, enableOfflineQueue: false });
+  }
   async rateLimit(key: string, seconds: number): Promise<{ count: number; retryAfter: number }> {
     const result = (await this.client.eval(
       "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return {n,redis.call('TTL',KEYS[1])}",

@@ -1,16 +1,8 @@
-'use client';
-
-import { useCallback, useEffect, useState } from 'react';
-import { io, type Socket } from 'socket.io-client';
+﻿'use client';
+import { useCallback } from 'react';
 import type { Locale } from '@ventro/types';
 import { text } from '../../lib/marketing/site';
-
-type Poll = {
-  id: string;
-  question: string;
-  status: string;
-  options: { id: string; label: string; votes: number }[];
-};
+import { useEngagementRoom } from '../../lib/engagement/use-room';
 
 export function PresenterResults({
   eventId,
@@ -22,46 +14,14 @@ export function PresenterResults({
   locale: Locale;
 }) {
   const t = useCallback((en: string, ar: string) => text(locale, en, ar), [locale]);
-  const [polls, setPolls] = useState<Poll[]>([]);
-  const [message, setMessage] = useState('');
-
-  useEffect(() => {
-    void fetch('/api/engagement/events/' + eventId + '/polls')
-      .then((response) => (response.ok ? response.json() : Promise.reject()))
-      .then((data) => setPolls(data.items ?? []))
-      .catch(() =>
-        setMessage(
-          t(
-            'This presenter view is available to the event team.',
-            'عرض المقدّم متاح لفريق الفعالية فقط.',
-          ),
-        ),
-      );
-    const socket: Socket = io(
-      (process.env.NEXT_PUBLIC_API_ORIGIN ?? 'http://127.0.0.1:4000') + '/engagement',
-      {
-        withCredentials: true,
-      },
-    );
-    socket.on('connect', () => socket?.emit('room:join', { eventId }));
-    socket.on('poll:update', (poll: Poll) =>
-      setPolls((rows) => [poll, ...rows.filter((row) => row.id !== poll.id)]),
-    );
-    socket.on('poll:results', (poll: Poll) =>
-      setPolls((rows) => rows.map((row) => (row.id === poll.id ? poll : row))),
-    );
-    return () => {
-      socket?.disconnect();
-    };
-  }, [eventId, t]);
-
+  const { polls, message, available } = useEngagementRoom(eventId, 'presenter', locale);
   return (
     <main className="container py-12" aria-live="polite">
       <p className="dash-eyebrow">VENTRO / PRESENTER</p>
       <h1>{title}</h1>
       <p>{t('Live audience results', 'نتائج الجمهور المباشرة')}</p>
       {message && <p role="alert">{message}</p>}
-      {!message && !polls.length && (
+      {!message && available && !polls.length && (
         <p>{t('No polls have been created yet.', 'لم يُنشأ استطلاع بعد.')}</p>
       )}
       <div className="grid gap-6 mt-8">
