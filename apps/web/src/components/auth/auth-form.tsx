@@ -19,6 +19,7 @@ import {
 import { authRoute, safeLoginDestination, type AuthPage } from '../../lib/auth/routes';
 import { text } from '../../lib/marketing/site';
 import { useLocale } from '../locale-provider';
+import { NotificationCenter } from '../notifications/inbox';
 
 class AuthError extends Error {
   constructor(readonly status: number) {
@@ -586,6 +587,7 @@ export function AuthForm({
                   {t('Organizer dashboard', 'لوحة المنظّم')}
                 </Link>
               </Button>
+              {session.user.emailVerifiedAt && <NotificationCenter locale={locale} />}
               <h2>{t('Session security', 'أمان الجلسة')}</h2>
               <p>
                 {t('Signed in until ', 'تستمر الجلسة حتى ')}

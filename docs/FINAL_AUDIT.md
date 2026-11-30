@@ -20,7 +20,7 @@ The existing two-line modification in
 `apps/web/test/ui/cinematic.spec.ts` predates this audit and was preserved.
 Temporary diagnostic outputs remain ignored under `.local/phase1-audit/`.
 
-> **Subsequent updates:** Phases 2–7 implementation and verification are recorded at the end of this document. The latest Phase 7 update is dated 2026-11-29 above baseline `5250ec1`. The Phase 1 matrices below are a dated audit snapshot, not a claim that all listed defects remain unchanged.
+> **Subsequent updates:** Phases 2–8 implementation and verification are recorded at the end of this document. The latest Phase 8 update is dated 2026-11-30 above baseline `5924ba6`. The Phase 1 matrices below are a dated audit snapshot, not a claim that all listed defects remain unchanged.
 
 ## Scope, methodology, and limits
 
@@ -656,3 +656,45 @@ A read-only check found twelve existing migrations and zero certificate records 
 4. External SMTP/staging/inbox acceptance remains deferred by the user. Retain wider billing, notification and other product/operator/privacy gates.
 
 The overall production verdict remains **NOT READY**. No launch or subsequent phase was performed.
+
+## Phase 8 — Notifications and analytics (2026-11-30)
+
+Baseline: `5924ba6`, including preservation of the uncommitted notification/analytics groundwork present at task start. Detailed definitions, access boundaries, execution evidence and final changed paths are maintained in [PHASE8_NOTIFICATIONS_ANALYTICS.md](PHASE8_NOTIFICATIONS_ANALYTICS.md). The user approved necessary controls within the current design. Existing notices, Overview cards/charts and account/dashboard pages remain; no CSS, branding, dependency, schema or migration change was introduced.
+
+### Current implementation and feature classification
+
+| Feature                                                         | Status   | Supporting evidence                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Personal inbox, preferences and read/unread                     | VERIFIED | `apps/api/src/organizations/notifications.*`; scoped recipient queries, bounded/foreign cursors, four exact preference fields, idempotent read and organization-filtered mark-all passed the final eleven-case API suite.                                     |
+| Reminder discovery, late enrollment and deduplication           | VERIFIED | `apps/api/src/auth/email.service.ts`; restart discovery, completed-campaign replay, late enrollment into an existing campaign and an actual concurrent PostgreSQL event-lock test pass. Discovery captures the audience after the booking lock.               |
+| Event update/cancellation inbox and email preference boundaries | VERIFIED | Real API mutations create one notification per campaign recipient despite email opt-out. Queued invitation delivery is cancelled when the verified recipient opts out before SMTP.                                                                            |
+| Email delivery history and provider acceptance                  | VERIFIED | Personal seven-day metadata excludes secrets/payloads. Actual local invitation SMTP acceptance and matching notification `emailedAt` passed. External inbox acceptance remains deferred.                                                                      |
+| Analytics accuracy and tenant authorization                     | VERIFIED | Final PostgreSQL suite covers cohort/attendance/votes/valid awards, timezone days, paging and tenant denials. The final capacity boundary returns 2.2 billion without 32-bit overflow. Only needed event columns are projected.                               |
+| Authorized attendee export                                      | VERIFIED | Server tenant/event/role checks, filtering, bilingual CSV, formula protection, 5,000-row/8 MiB refusal, safe headers and audit metadata pass. Both final browser downloads pass.                                                                              |
+| Existing UI integrations                                        | VERIFIED | Final EN/light desktop and AR/dark mobile lifecycle passes; current-style inbox/preferences/history and analytics are connected. Eight final screenshots and scoped main/dialog accessibility checks pass. Existing notices/Overview/navigation are retained. |
+| Production capacity, availability and external provider         | BLOCKED  | Local functional fixtures do not establish deployed ingress/rate topology, sustained availability, managed queue recovery, capacity or external inbox results.                                                                                                |
+
+### Scope and safeguards
+
+Period analytics follow registrations created within 7/30/90 organization-calendar days; attendance and engagement belong to that cohort. Verified attendance counts each registration once across event/session scans. Event check-in trends remain event-level records. Poll selections are not mislabeled as distinct voters. Capacity and event status counts are explicitly current all-time snapshots, and unlimited capacity has no fabricated percentage. Revoked/invalid certificates and draft-poll selections are excluded.
+
+Delivery history is recipient-owned, not an organization-wide recipient tracking system. It retains the existing seven-day outbox window, while historical inbox records remain separate. SMTP acceptance is not inbox delivery; SMTP ambiguity after acceptance/before local commit still prevents an exactly-once external guarantee. Guests retain their existing email/ticket capability flow.
+
+The CSV button now requests a server-generated bounded export rather than collecting shifting offset pages. A 5,000-row / 8 MiB refusal protects the existing synchronous workflow; results are not silently truncated. The export has its own rate budget and audits only event ID/count. Existing authentication, database deadlines and all other rate policies remain unchanged.
+
+### Verification
+
+`pnpm check` passed twice, exit 0: brand integrity, formatting, lint, workspace types, **39 API + 43 web unit tests**, and both production builds (`.local/phase8/check-initial`, `check-final`, logs/exits). The complete API integration suite passed **107/107 in 11 files**, exit 0 (`integration-final`). A final arithmetic boundary then reproduced a real 32-bit capacity SUM overflow at 2,200 valid-capacity events; removing the narrow casts and projecting only required event columns fixes it. The subsequent API build/test type check and **11/11** focused integration scenarios pass on the final backend (`capacity-fix-check`, `notifications-analytics-final`). The full 107 run preceded that final aggregate-only correction; no single 108-case aggregate is claimed.
+
+**All 33 distinct scoped browser scenarios were accepted across separate runs:** two final new EN/AR notification/analytics flows, thirteen auth/organization, four dashboard, four event workflow, eight boundary/camera/realtime and two certificate/Passport cases. The five-group regression run originally failed one dashboard assertion and one Arabic event-navigation assertion; their scoped corrections and complete four-case reruns pass. Failure logs remain retained, rather than being counted as successful runs. The initial new browser fixture used a nonexistent poll URL; correcting only that request produced both passing flows. The final controls also pass scoped main/dialog WCAG 2 A/AA scans, document-overflow assertions, and visual review of eight EN/light-desktop and AR/dark-mobile screenshots. Wider whole-site/manual/device or production capacity compliance is not claimed.
+
+Read-only before/after hashes and counts match for **all 35 public tables and all 12 migration records** in the original project database (`main-before.json`, `main-after.json`, `main-preservation-result.json`). No main data change, seed or migration was performed. All execution commands, failed fixtures/selectors, warning limits and exact changed paths appear in [PHASE8_NOTIFICATIONS_ANALYTICS.md](PHASE8_NOTIFICATIONS_ANALYTICS.md).
+
+### Production blockers and next steps
+
+1. Scoped local Phase 8 acceptance is complete. No subsequent phase was started; production acceptance still requires the operational gates below.
+2. Verify actual deployment ingress/rate attribution (retained F41/S02), sustained database/Redis availability, analytics/export/fan-out load, queue recovery, alerts, secret rotation and backup/restore. Existing transient dependency failures remain operational gates.
+3. External SMTP/staging/inbox validation remains deferred by the user. Longer delivery retention, organization-wide recipient delivery monitoring and provider bounce/webhook tracking are not claimed by the personal notification history.
+4. Preserve wider billing, product, support and privacy/operator acceptance gates. This phase does not authorize production launch or a subsequent product phase.
+
+The overall production verdict remains **NOT READY**.

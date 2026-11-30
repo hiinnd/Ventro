@@ -38,6 +38,7 @@ import { CheckInPanel } from '../ticketing/check-in-panel';
 import { OrganizerEngagement } from '../engagement/organizer-engagement';
 import { PassportPanel } from '../certificates/passport';
 import { OrganizerCertificates } from '../certificates/organizer-certificates';
+import { EventAnalytics } from './analytics';
 import { EventAssistant } from '../ai/assistant';
 
 function OrganizerNavigation({
@@ -200,15 +201,20 @@ export function OrganizerDashboard({
                           'Your organization’s identity, preferences and private logo.',
                           'هوية مؤسستك وتفضيلاتها وشعارها الخاص.',
                         )
-                      : section === 'certificates'
+                      : section === 'analytics'
                         ? t(
-                            'Manage attendance-based certificates and your verified history.',
-                            'أدر شهادات الحضور واطّلع على سجلك الموثق.',
+                            'Registration, attendance and engagement from your organization’s records.',
+                            'التسجيل والحضور والمشاركة من سجلات مؤسستك.',
                           )
-                        : t(
-                            'An upcoming part of your connected event workspace.',
-                            'قسم قادم ضمن مساحة فعالياتك المتصلة.',
-                          )}
+                        : section === 'certificates'
+                          ? t(
+                              'Manage attendance-based certificates and your verified history.',
+                              'أدر شهادات الحضور واطّلع على سجلك الموثق.',
+                            )
+                          : t(
+                              'An upcoming part of your connected event workspace.',
+                              'قسم قادم ضمن مساحة فعالياتك المتصلة.',
+                            )}
               </span>
             </div>
             <Badge variant={ready ? 'success' : 'warning'}>
@@ -229,7 +235,11 @@ export function OrganizerDashboard({
               />
             </>
           ) : section === 'registrations' ? (
-            <OrganizerRegistrations locale={locale} organization={organization} />
+            <OrganizerRegistrations
+              key={organization.id}
+              locale={locale}
+              organization={organization}
+            />
           ) : section === 'attendees' ? (
             <CheckInPanel locale={locale} organization={organization} />
           ) : section === 'polls' ? (
@@ -247,6 +257,8 @@ export function OrganizerDashboard({
               />
               <PassportPanel />
             </>
+          ) : section === 'analytics' ? (
+            <EventAnalytics key={organization.id} locale={locale} organization={organization} />
           ) : section === 'team' ? (
             <Team locale={locale} organization={organization} currentUserId={session.user.id} />
           ) : section === 'settings' ? (

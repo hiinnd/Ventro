@@ -15,7 +15,13 @@ import { Prisma } from '../generated/prisma/client';
 import { evaluateRegistrationAnswers, registrationSchemaIssue } from '@ventro/types';
 import type { Environment } from '../config/environment';
 import { OrganizationService } from '../organizations/organization.service';
-import type { RegistrationListQuery, SaveFormDto, SubmitRegistrationDto } from './registration.dto';
+import type {
+  RegistrationExportQuery,
+  RegistrationListQuery,
+  SaveFormDto,
+  SubmitRegistrationDto,
+} from './registration.dto';
+import { attendeeCsv, MAX_EXPORT_ROWS } from './export';
 
 const formInclude = {
   fields: { orderBy: { position: 'asc' as const } },
@@ -376,6 +382,82 @@ export class RegistrationsService {
         page,
         pageSize: 25,
       };
+    });
+  }
+  async export(
+    auth: AuthContext,
+    org: string,
+    eventId: string,
+    query: RegistrationExportQuery,
+    context: AuditContext,
+  ) {
+    return this.orgs.withTenant(auth, org, 'events:read', async (tx) => {
+      if (
+        !(await tx.event.findFirst({
+          where: { id: eventId, organizationId: org },
+          select: { id: true },
+        }))
+      )
+        throw new NotFoundException('Event not found');
+      // A bounded registration read replaces independent, shifting offset pages.
+      const rows = await tx.registration.findMany({
+        where: {
+          eventId,
+          ...(query.status ? { status: query.status as 'CONFIRMED' | 'CANCELLED' } : {}),
+          ...(query.q
+            ? {
+                OR: [
+                  { attendeeName: { contains: query.q, mode: 'insensitive' } },
+                  { attendeeEmail: { contains: query.q, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
+        select: {
+          attendeeName: true,
+          attendeeEmail: true,
+          status: true,
+          createdAt: true,
+          answers: {
+            select: { value: true, formField: { select: { key: true } } },
+            orderBy: { formFieldId: 'asc' },
+          },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: MAX_EXPORT_ROWS + 1,
+      });
+      if (rows.length > MAX_EXPORT_ROWS)
+        throw new BadRequestException('Export is too large. Narrow the filters.');
+      const keys = [
+        ...new Set(rows.flatMap((row) => row.answers.map((answer) => answer.formField.key))),
+      ].sort();
+      const arabic = (query.locale ?? auth.user.locale) === 'ar';
+      const csv = attendeeCsv([
+        [
+          ...(arabic
+            ? ['الاسم', 'البريد', 'الحالة', 'تاريخ التسجيل']
+            : ['Name', 'Email', 'Status', 'Registered at']),
+          ...keys,
+        ],
+        ...rows.map((row) => [
+          row.attendeeName,
+          row.attendeeEmail,
+          row.status,
+          row.createdAt.toISOString(),
+          ...keys.map(
+            (key) => row.answers.find((answer) => answer.formField.key === key)?.value ?? '',
+          ),
+        ]),
+      ]);
+      await this.audit.write(
+        'REGISTRATIONS_EXPORTED',
+        auth.user.id,
+        context,
+        { eventId, count: rows.length },
+        tx,
+        org,
+      );
+      return csv;
     });
   }
   async organizerList(auth: AuthContext, org: string, eventId: string, q: RegistrationListQuery) {

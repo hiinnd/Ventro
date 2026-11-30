@@ -111,7 +111,9 @@ async function audit(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 async function metric(page: Page, label: string, value: string) {
-  const card = page.locator('.dash-metric-card').filter({ hasText: label });
+  const card = page
+    .locator('.dash-metric-card')
+    .filter({ has: page.getByText(label, { exact: true }) });
   await expect(card.locator('.dash-metric-value')).toHaveText(value);
 }
 test('organizer overview uses real metrics, searchable team data, live notices and working planned-section navigation', async ({
@@ -167,14 +169,15 @@ test('organizer overview uses real metrics, searchable team data, live notices a
     .getByRole('button', { name: 'Close updates', exact: true })
     .click();
   const nav = page.getByRole('navigation', { name: 'Organizer navigation', exact: true });
-  for (const [section, label] of [
-    ['sessions', 'Sessions'],
-    ['analytics', 'Analytics'],
-  ]) {
-    await nav.getByRole('link', { name: label + ' Planned', exact: true }).click();
-    await expect(page).toHaveURL(route(first, section));
-    await expect(page.getByText('Planned · Not yet available', { exact: true })).toBeVisible();
-  }
+  await nav.getByRole('link', { name: 'Sessions Planned', exact: true }).click();
+  await expect(page).toHaveURL(route(first, 'sessions'));
+  await expect(page.getByText('Planned · Not yet available', { exact: true })).toBeVisible();
+  await nav.getByRole('link', { name: 'Analytics', exact: true }).click();
+  await expect(page).toHaveURL(route(first, 'analytics'));
+  await expect(page.getByRole('heading', { name: 'Event analytics', exact: true })).toBeVisible();
+  await metric(page, 'Confirmed registrations', '0');
+  await metric(page, 'Verified attendance', '0');
+  await expect(page.getByText('No events in this selection.', { exact: true })).toBeVisible();
   await nav.getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save settings', exact: true })).toBeVisible();
   await nav.getByRole('link', { name: 'Team', exact: true }).click();

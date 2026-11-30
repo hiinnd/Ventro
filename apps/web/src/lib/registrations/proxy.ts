@@ -21,7 +21,12 @@ export function registrationProxyTarget(segments: string[], method: string) {
   if (segments.some((segment) => !/^[a-z0-9-]{1,120}$/.test(segment))) return;
   const path = segments.join('/'),
     get = method === 'GET' || method === 'HEAD';
-  const route = (schema: z.ZodType | null, query: string[] = []) => ({ path, schema, query });
+  const route = (schema: z.ZodType | null, query: string[] = [], csv = false) => ({
+    path,
+    schema,
+    query,
+    csv,
+  });
   if (/^events\/[a-z0-9-]{1,120}\/registration-form$/.test(path) && get)
     return route(registrationFormSchema);
   if (/^events\/[a-z0-9-]{1,120}\/registrations$/.test(path) && method === 'POST')
@@ -38,6 +43,8 @@ export function registrationProxyTarget(segments: string[], method: string) {
   if (new RegExp('^guest-tickets/' + uuid + '/download$').test(path) && get)
     return route(null, ['token']);
   const event = 'organizations/' + uuid + '/events/' + uuid;
+  if (new RegExp('^' + event + '/registrations/export$').test(path) && get)
+    return route(null, ['q', 'status', 'locale'], true);
   if (new RegExp('^' + event + '/registrations$').test(path) && get)
     return route(registrationListSchema, ['page', 'q', 'status']);
   if (new RegExp('^' + event + '/registration-form$').test(path) && (get || method === 'POST'))
@@ -68,7 +75,8 @@ export async function proxyRegistration(
       (key === 'page' && !/^[1-9][0-9]{0,3}$/.test(value)) ||
       (key === 'token' && !/^[a-f0-9]{64}$/.test(value)) ||
       (key === 'q' && value.length > 100) ||
-      (key === 'status' && !['CONFIRMED', 'CANCELLED'].includes(value))
+      (key === 'status' && !['CONFIRMED', 'CANCELLED'].includes(value)) ||
+      (key === 'locale' && !['en', 'ar'].includes(value))
     )
       return failure(400, 'Invalid query');
     seen.add(key);
@@ -111,7 +119,10 @@ export async function proxyRegistration(
       if (retry && /^\d{1,6}$/.test(retry)) rejected.headers.set('Retry-After', retry);
       return rejected;
     }
-    if (!route.schema && !response.headers.get('content-type')?.includes('application/pdf'))
+    if (
+      !route.schema &&
+      !response.headers.get('content-type')?.includes(route.csv ? 'text/csv' : 'application/pdf')
+    )
       return failure(502, 'Invalid ticket response');
     if (request.method === 'HEAD') {
       const metadata = new Headers({
@@ -126,6 +137,16 @@ export async function proxyRegistration(
       });
     }
     if (!route.schema) {
+      if (route.csv)
+        return new NextResponse(response.body, {
+          status: response.status,
+          headers: {
+            'Cache-Control': 'private, no-store',
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="ventro-registrations.csv"',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        });
       return new NextResponse(await response.arrayBuffer(), {
         status: response.status,
         headers: {

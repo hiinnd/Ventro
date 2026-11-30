@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -23,7 +24,12 @@ import {
   type AuthRequest,
 } from '../auth/auth.guards';
 import { OrganizationOriginGuard } from '../organizations/organization.guards';
-import { RegistrationListQuery, SaveFormDto, SubmitRegistrationDto } from './registration.dto';
+import {
+  RegistrationExportQuery,
+  RegistrationListQuery,
+  SaveFormDto,
+  SubmitRegistrationDto,
+} from './registration.dto';
 import { RegistrationsService } from './registrations.service';
 import { AuthService } from '../auth/auth.service';
 const uuid = new ParseUUIDPipe({ version: '4' });
@@ -108,6 +114,21 @@ export class PublicRegistrationController {
     @Query() q: RegistrationListQuery,
   ) {
     return this.registrations.mine(authenticated(r), q.page);
+  }
+  @Get('organizations/:organizationId/events/:eventId/registrations/export')
+  @AuthRate('attendee-export')
+  @UseGuards(SessionGuard, VerifiedEmailGuard)
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="ventro-registrations.csv"')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  export(
+    @Req() req: AuthRequest,
+    @Param('organizationId', uuid) org: string,
+    @Param('eventId', uuid) eventId: string,
+    @Query() query: RegistrationExportQuery,
+  ) {
+    return this.registrations.export(authenticated(req), org, eventId, query, auditContext(req));
   }
   @Get('organizations/:organizationId/events/:eventId/registrations')
   @UseGuards(SessionGuard, VerifiedEmailGuard)

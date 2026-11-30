@@ -6,10 +6,18 @@ import { OrganizationController, PlatformController } from './organization.contr
 import { OrganizationService } from './organization.service';
 import { OrganizationOriginGuard, PlatformAdminGuard } from './organization.guards';
 import { DashboardService } from './dashboard.service';
+import { NotificationsController } from './notifications.controller';
+import { NotificationsService } from './notifications.service';
 @Module({
   imports: [AuthModule, DatabaseModule, RedisModule],
-  controllers: [OrganizationController, PlatformController],
-  providers: [OrganizationService, DashboardService, OrganizationOriginGuard, PlatformAdminGuard],
+  controllers: [OrganizationController, PlatformController, NotificationsController],
+  providers: [
+    OrganizationService,
+    DashboardService,
+    NotificationsService,
+    OrganizationOriginGuard,
+    PlatformAdminGuard,
+  ],
   exports: [OrganizationService, OrganizationOriginGuard],
 })
 export class OrganizationModule {}

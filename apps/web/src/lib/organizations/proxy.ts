@@ -18,6 +18,7 @@ import {
   registrationListSchema,
   checkInDashboardSchema,
   checkInReceiptSchema,
+  analyticsSchema,
 } from '@ventro/types';
 import { authApiUrl } from '../auth/server';
 import { authCookieHeader, isSafeAuthMutation } from '../auth/routes';
@@ -66,6 +67,8 @@ export function organizationProxyTarget(resource: string, segments: string[], me
     return route(dashboardActivityListSchema);
   if (new RegExp('^' + uuid + '/dashboard/notices$').test(path) && method === 'GET')
     return route(dashboardNoticesSchema);
+  if (new RegExp('^' + uuid + '/dashboard/analytics$').test(path) && method === 'GET')
+    return route(analyticsSchema);
   if (new RegExp('^' + uuid + '/dashboard/search$').test(path) && method === 'POST')
     return route(memberListSchema);
   if (new RegExp('^' + uuid + '/events/check-in-options$').test(path) && method === 'GET')
@@ -142,7 +145,20 @@ export async function proxyOrganization(
   if (!route) return failure(404, 'Resource unavailable');
   const incoming = new URL(request.url);
   const url = new URL('/api/v1/' + route.path, authApiUrl('session'));
+  const seen = new Set<string>();
   for (const [key, value] of incoming.searchParams) {
+    if (route.path.endsWith('/dashboard/analytics')) {
+      if (seen.has(key) || !['page', 'range', 'eventId'].includes(key))
+        return failure(400, 'Invalid analytics query');
+      seen.add(key);
+      if (
+        (key === 'range' && ['7', '30', '90'].includes(value)) ||
+        (key === 'eventId' && new RegExp('^' + uuid + '$').test(value))
+      ) {
+        url.searchParams.set(key, value);
+        continue;
+      }
+    }
     if (
       key === 'range' &&
       route.path.endsWith('/dashboard/overview') &&

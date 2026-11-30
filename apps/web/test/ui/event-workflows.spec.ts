@@ -487,7 +487,16 @@ for (const locale of ['en', 'ar'] as const) {
           '/' + locale + '/certificates/verify/' + certificate.verificationId,
         );
         await verification.click();
-        await expect(accountPage.getByText(title, { exact: false })).toBeVisible();
+        await expect(accountPage).toHaveURL(
+          '/' + locale + '/certificates/verify/' + certificate.verificationId,
+        );
+        const proof = accountPage.getByRole('main').filter({
+          has: accountPage.getByRole('heading', {
+            name: t('Valid certificate', 'شهادة صالحة'),
+            exact: true,
+          }),
+        });
+        await expect(proof.getByText(title, { exact: false })).toBeVisible();
         await dialog
           .getByRole('button', { name: t('Cancel event', 'إلغاء الفعالية'), exact: true })
           .click();

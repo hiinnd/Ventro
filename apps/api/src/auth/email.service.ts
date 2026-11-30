@@ -127,14 +127,43 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
       },
     });
   }
-  enqueueInvitation(
+  async enqueueInvitation(
     tx: Prisma.TransactionClient,
     invitation: { id: string; email: string; tokenHash: string; expiresAt: Date },
     organization: { name: string; locale: string },
     link: string,
   ) {
-    return tx.emailOutbox.create({
-      data: {
+    const recipient = await tx.user.findFirst({
+      where: { email: invitation.email, status: 'ACTIVE', emailVerifiedAt: { not: null } },
+      include: { notificationPreferences: true },
+    });
+    if (recipient) {
+      const locale = recipient.locale === 'ar' ? 'ar' : 'en';
+      await tx.notification.upsert({
+        where: { dedupeKey: 'invitation:' + invitation.tokenHash },
+        update: {},
+        create: {
+          userId: recipient.id,
+          organizationId: (
+            await tx.organizationInvitation.findUniqueOrThrow({
+              where: { id: invitation.id },
+              select: { organizationId: true },
+            })
+          ).organizationId,
+          kind: 'ORGANIZATION_INVITATION',
+          title: locale === 'ar' ? 'دعوة للانضمام إلى فريق' : 'Team invitation',
+          body: organization.name,
+          actionUrl: '/' + locale + '/invitations',
+          dedupeKey: 'invitation:' + invitation.tokenHash,
+        },
+      });
+      if (recipient.notificationPreferences?.invitationEmail === false) return null;
+    }
+    return tx.emailOutbox.upsert({
+      where: { dedupeKey: 'invitation:' + invitation.tokenHash },
+      update: {},
+      create: {
+        userId: recipient?.id,
         invitationId: invitation.id,
         kind: 'ORGANIZATION_INVITE',
         tokenHash: invitation.tokenHash,
@@ -149,13 +178,43 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
       },
     });
   }
-  enqueueRegistrationConfirmation(tx: Prisma.TransactionClient, registrationId: string) {
-    return this.enqueueParticipant(
+  async enqueueRegistrationConfirmation(tx: Prisma.TransactionClient, registrationId: string) {
+    const confirmation = await this.enqueueParticipant(
       tx,
       registrationId,
       'EVENT_NOTIFICATION',
       'registration-confirmed:' + registrationId,
     );
+    // A reminder campaign may already be complete when someone registers late.
+    // Share its per-registration key with fan-out, including concurrent discovery.
+    const registration = await tx.registration.findUniqueOrThrow({
+      where: { id: registrationId },
+      select: { eventId: true, event: { select: { startsAt: true, status: true } } },
+    });
+    if (
+      registration.event.status === 'PUBLISHED' &&
+      registration.event.startsAt &&
+      registration.event.startsAt > new Date()
+    ) {
+      const campaign = await tx.emailCampaign.findFirst({
+        where: {
+          eventId: registration.eventId,
+          kind: 'EVENT_REMINDER',
+          scheduledStart: registration.event.startsAt,
+        },
+        select: { id: true },
+      });
+      if (campaign)
+        await this.enqueueParticipant(
+          tx,
+          registrationId,
+          'EVENT_REMINDER',
+          'campaign:' + campaign.id + ':' + registrationId,
+          undefined,
+          registration.event.startsAt,
+        );
+    }
+    return confirmation;
   }
   enqueueCertificate(tx: Prisma.TransactionClient, registrationId: string, certificateId: string) {
     return this.enqueueParticipant(
@@ -332,7 +391,7 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
           organizationId: content.event.organizationId,
           eventId: content.event.id,
           kind: notificationKind,
-          title: rendered.subject,
+          title: [...rendered.subject].slice(0, 180).join(''),
           body: content.event.title,
           actionUrl: content.payload.link ? new URL(content.payload.link).pathname : '',
         },
@@ -392,15 +451,26 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
       ORDER BY e."startsAt", e."id" LIMIT 50`;
     for (const event of events) {
       const dedupeKey = 'reminder:' + event.id + ':' + event.startsAt!.toISOString();
-      await this.db.emailCampaign.upsert({
-        where: { dedupeKey },
-        update: {},
-        create: {
-          dedupeKey,
-          eventId: event.id,
-          kind: 'EVENT_REMINDER',
-          scheduledStart: event.startsAt,
-        },
+      await this.db.$transaction(async (tx) => {
+        // Registration holds the event lock. Capture the audience clock only
+        // after that lock, so a waiting discovery cannot miss its committed row.
+        const current = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT e."id" FROM "Event" e JOIN "Organization" o ON o."id"=e."organizationId"
+          WHERE e."id"=${event.id}::uuid AND e."status"='PUBLISHED' AND o."archivedAt" IS NULL
+            AND e."startsAt"=${event.startsAt} AND e."startsAt">clock_timestamp() FOR SHARE OF e`;
+        if (!current.length) return;
+        const [clock] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS "now"`;
+        await tx.emailCampaign.upsert({
+          where: { dedupeKey },
+          update: {},
+          create: {
+            dedupeKey,
+            eventId: event.id,
+            kind: 'EVENT_REMINDER',
+            scheduledStart: event.startsAt,
+            createdAt: clock!.now,
+          },
+        });
       });
     }
   }
@@ -585,6 +655,16 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
           return;
         }
       }
+      if (claimed.kind === 'ORGANIZATION_INVITE') {
+        const preference = await this.db.user.findFirst({
+          where: { email: payload.to, status: 'ACTIVE', emailVerifiedAt: { not: null } },
+          select: { notificationPreferences: { select: { invitationEmail: true } } },
+        });
+        if (preference?.notificationPreferences?.invitationEmail === false) {
+          await this.cancel(claimed);
+          return;
+        }
+      }
       if (claimed.registrationId) {
         const content = await this.participantPayload(
           this.db,
@@ -684,18 +764,25 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
       });
       const acceptance = smtpAcceptance(info, payload.to);
       const now = new Date();
-      await this.db.emailOutbox.updateMany({
-        where: { id: claimed.id, status: 'PROCESSING', leaseToken: claimed.leaseToken },
-        data: {
-          ...acceptance,
-          status: 'SENT',
-          sentAt: now,
-          providerAcceptedAt: now,
-          lastFailureCode: null,
-          leaseUntil: null,
-          leaseToken: null,
-          encryptedPayload: '',
-        },
+      await this.db.$transaction(async (tx) => {
+        const updated = await tx.emailOutbox.updateMany({
+          where: { id: claimed.id, status: 'PROCESSING', leaseToken: claimed.leaseToken },
+          data: {
+            ...acceptance,
+            status: 'SENT',
+            sentAt: now,
+            providerAcceptedAt: now,
+            lastFailureCode: null,
+            leaseUntil: null,
+            leaseToken: null,
+            encryptedPayload: '',
+          },
+        });
+        if (updated.count && claimed.dedupeKey && claimed.userId)
+          await tx.notification.updateMany({
+            where: { userId: claimed.userId, dedupeKey: claimed.dedupeKey, emailedAt: null },
+            data: { emailedAt: now },
+          });
       });
       // SENT records SMTP acceptance only. SMTP does not prove inbox delivery.
     } catch (error) {

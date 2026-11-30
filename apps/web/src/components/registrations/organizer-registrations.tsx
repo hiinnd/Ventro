@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   eventListSchema,
   registrationListSchema,
@@ -9,7 +9,6 @@ import {
 import { Button, EmptyState, Input } from '@ventro/ui';
 import { text } from '../../lib/marketing/site';
 import {
-  dashboardRequest,
   DashboardFailure,
   DashboardPagination,
   DashboardSkeleton,
@@ -30,6 +29,12 @@ export function OrganizerRegistrations({
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
+  const exportController = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => exportController.current?.abort(),
+    [organization.id, eventId, query, status],
+  );
   const events = useDashboardData(
     'organizations/' + organization.id + '/events',
     eventListSchema,
@@ -49,45 +54,36 @@ export function OrganizerRegistrations({
     : null;
   const list = useDashboardData(listPath, registrationListSchema);
   const exportCsv = async () => {
-    if (!list.data || !listPath) return;
+    if (!list.data || !eventId || exportController.current) return;
+    const controller = new AbortController();
+    exportController.current = controller;
+    setExporting(true);
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 30000);
     try {
-      const items: typeof list.data.items = [];
-      for (let nextPage = 1; ; nextPage++) {
-        const url = new URL(listPath, location.origin);
-        url.searchParams.set('page', String(nextPage));
-        const result = await dashboardRequest(
-          url.pathname.slice(1) + url.search,
-          registrationListSchema,
-        );
-        items.push(...result.items);
-        if (!result.items.length || items.length >= result.total) break;
-      }
-      const keys = [...new Set(items.flatMap((row) => row.answers.map((answer) => answer.key)))];
-      const escape = (value: unknown) => {
-        const raw = typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
-        const safe = /^\s*[=+@-]/.test(raw) ? "'" + raw : raw;
-        return '"' + safe.replaceAll('"', '""') + '"';
-      };
-      const rows = [
-        [
-          t('Name', 'الاسم'),
-          t('Email', 'البريد'),
-          t('Status', 'الحالة'),
-          t('Registered at', 'تاريخ التسجيل'),
-          ...keys,
-        ],
-        ...items.map((row) => [
-          row.name,
-          row.email,
-          row.status,
-          row.createdAt,
-          ...keys.map((key) => row.answers.find((answer) => answer.key === key)?.value ?? ''),
-        ]),
-      ];
-      const blob = new Blob(
-        ['\uFEFF' + rows.map((row) => row.map(escape).join(',')).join('\r\n')],
-        { type: 'text/csv;charset=utf-8' },
+      const params = new URLSearchParams({ q: query, locale });
+      if (status) params.set('status', status);
+      const response = await fetch(
+        '/api/registrations/organizations/' +
+          organization.id +
+          '/events/' +
+          eventId +
+          '/registrations/export?' +
+          params,
+        {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: controller.signal,
+        },
       );
+      if (!response.ok || !response.headers.get('content-type')?.startsWith('text/csv'))
+        throw Error('Export unavailable');
+      const blob = await response.blob();
+      if (blob.size > 8 * 1024 * 1024) throw Error('Export too large');
+      if (controller.signal.aborted) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -95,9 +91,14 @@ export function OrganizerRegistrations({
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
-      alert(
-        t('Unable to export registrations. Please retry.', 'تعذر تصدير التسجيلات. حاول مجددًا.'),
-      );
+      if (!controller.signal.aborted || timedOut)
+        alert(
+          t('Unable to export registrations. Please retry.', 'تعذر تصدير التسجيلات. حاول مجددًا.'),
+        );
+    } finally {
+      clearTimeout(timeout);
+      exportController.current = null;
+      setExporting(false);
     }
   };
 
@@ -172,7 +173,11 @@ export function OrganizerRegistrations({
                   <option value="CONFIRMED">{t('Confirmed', 'مؤكد')}</option>
                   <option value="CANCELLED">{t('Cancelled', 'ملغى')}</option>
                 </select>
-                <Button variant="outline" onClick={exportCsv} disabled={!list.data?.items.length}>
+                <Button
+                  variant="outline"
+                  onClick={exportCsv}
+                  disabled={exporting || !list.data?.items.length}
+                >
                   {t('Export CSV', 'تصدير CSV')}
                 </Button>
               </div>

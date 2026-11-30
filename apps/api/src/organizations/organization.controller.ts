@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -113,6 +114,7 @@ export class OrganizationController {
     return this.dashboard.notices(authenticated(req), id);
   }
   @Get(':organizationId/dashboard/analytics')
+  @Header('Cache-Control', 'no-store')
   analytics(
     @Req() req: AuthRequest,
     @Param('organizationId', uuid) id: string,

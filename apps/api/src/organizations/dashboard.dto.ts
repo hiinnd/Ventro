@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsString, Length, Matches } from 'class-validator';
+import { IsIn, IsOptional, IsUUID, IsString, Length, Matches } from 'class-validator';
 import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
 import { dashboardActivityGroupSchema, organizationRoleSchema } from '@ventro/types';
 import { PageDto } from './organization.dto';
@@ -8,7 +8,8 @@ export class DashboardOverviewQuery {
   @IsIn(['7', '30'])
   range: '7' | '30' = '7';
 }
-export class AnalyticsQuery {
+export class AnalyticsQuery extends PageDto {
+  @IsOptional() @IsUUID('4') eventId?: string;
   @ApiPropertyOptional({ enum: ['7', '30', '90'], default: '30' })
   @IsIn(['7', '30', '90'])
   range: '7' | '30' | '90' = '30';

@@ -8,7 +8,7 @@ export const dashboardSections: { id: DashboardSection; en: string; ar: string; 
     { id: 'sessions', en: 'Sessions', ar: 'الجلسات', ready: false },
     { id: 'polls', en: 'Polls & Q&A', ar: 'الاستطلاعات والأسئلة', ready: true },
     { id: 'certificates', en: 'Certificates', ar: 'الشهادات', ready: true },
-    { id: 'analytics', en: 'Analytics', ar: 'التحليلات', ready: false },
+    { id: 'analytics', en: 'Analytics', ar: 'التحليلات', ready: true },
     { id: 'team', en: 'Team', ar: 'الفريق', ready: true },
     { id: 'settings', en: 'Settings', ar: 'الإعدادات', ready: true },
   ];

@@ -36,6 +36,7 @@ import {
   SelectValue,
 } from '@ventro/ui';
 import { WorkspaceLink as Link } from '../organizations/workspace-link';
+import { NotificationInbox, useNotificationSummary } from '../notifications/inbox';
 import { roleLabel } from '../organizations/workspace';
 import { dashboardRoute, dashboardSections, sectionLabel } from '../../lib/dashboard/navigation';
 import { text } from '../../lib/marketing/site';
@@ -397,6 +398,7 @@ export function DashboardNotifications({
 }) {
   const t: Copy = (en, ar) => text(locale, en, ar);
   const [open, setOpen] = useState(false);
+  const inbox = useNotificationSummary(organization.id);
   const notices = useDashboardData(
     'organizations/' + organization.id + '/dashboard/notices',
     dashboardNoticesSchema,
@@ -410,11 +412,14 @@ export function DashboardNotifications({
         aria-label={t('Organization updates', 'تحديثات المؤسسة')}
         onClick={() => {
           notices.refresh();
+          inbox.refresh();
           setOpen(true);
         }}
       >
         <DashboardIcon name="bell" className="size-5" />
-        {Boolean(notices.data?.items.length) && <span className="dash-notice-dot" aria-hidden />}
+        {Boolean(notices.data?.items.length || inbox.data?.unreadCount) && (
+          <span className="dash-notice-dot" aria-hidden />
+        )}
       </Button>
       <Modal
         open={open}
@@ -465,6 +470,13 @@ export function DashboardNotifications({
           <Button variant="outline" onClick={notices.refresh} disabled={notices.loading}>
             {t('Refresh updates', 'تحديث التنبيهات')}
           </Button>
+          {open && (
+            <NotificationInbox
+              key={organization.id}
+              locale={locale}
+              organizationId={organization.id}
+            />
+          )}
         </div>
       </Modal>
     </>

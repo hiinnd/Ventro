@@ -68,3 +68,8 @@ export class RegistrationListQuery extends PageDto {
   @IsOptional() @IsString() @MaxLength(100) q?: string;
   @IsOptional() @IsIn(['CONFIRMED', 'CANCELLED']) status?: string;
 }
+export class RegistrationExportQuery {
+  @IsOptional() @IsString() @MaxLength(100) q?: string;
+  @IsOptional() @IsIn(['CONFIRMED', 'CANCELLED']) status?: string;
+  @IsOptional() @IsIn(['en', 'ar']) locale?: 'en' | 'ar';
+}
