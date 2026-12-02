@@ -8,15 +8,25 @@ import { OrganizationOriginGuard, PlatformAdminGuard } from './organization.guar
 import { DashboardService } from './dashboard.service';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
+import { PlatformManagementController } from './platform.controller';
+import { AccountSupportController } from './account-support.controller';
+import { PlatformService } from './platform.service';
 @Module({
   imports: [AuthModule, DatabaseModule, RedisModule],
-  controllers: [OrganizationController, PlatformController, NotificationsController],
+  controllers: [
+    OrganizationController,
+    PlatformController,
+    NotificationsController,
+    PlatformManagementController,
+    AccountSupportController,
+  ],
   providers: [
     OrganizationService,
     DashboardService,
     NotificationsService,
     OrganizationOriginGuard,
     PlatformAdminGuard,
+    PlatformService,
   ],
   exports: [OrganizationService, OrganizationOriginGuard],
 })

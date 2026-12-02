@@ -20,6 +20,7 @@ import { authRoute, safeLoginDestination, type AuthPage } from '../../lib/auth/r
 import { text } from '../../lib/marketing/site';
 import { useLocale } from '../locale-provider';
 import { NotificationCenter } from '../notifications/inbox';
+import { AccountSupport } from '../platform/account-support';
 
 class AuthError extends Error {
   constructor(readonly status: number) {
@@ -588,6 +589,7 @@ export function AuthForm({
                 </Link>
               </Button>
               {session.user.emailVerifiedAt && <NotificationCenter locale={locale} />}
+              {session.user.emailVerifiedAt && <AccountSupport locale={locale} />}
               <h2>{t('Session security', 'أمان الجلسة')}</h2>
               <p>
                 {t('Signed in until ', 'تستمر الجلسة حتى ')}

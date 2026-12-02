@@ -39,3 +39,9 @@ Validate organizer onboarding, event creation/publishing, participant registrati
 ### Pilot exit decision
 
 The product owner, engineering owner, privacy owner, and workshop partner review incidents, support load, conversion/completion, performance, accessibility, and feedback. Public launch is a separate decision after all critical issues are resolved or explicitly accepted.
+
+## Phase 9 readiness addendum — 2026-12-02
+
+The current Platform Admin and subscription foundation is documented in [PHASE9_PLATFORM_BILLING.md](PHASE9_PLATFORM_BILLING.md), with verified status in [FINAL_AUDIT.md](FINAL_AUDIT.md). The older “administration/billing incomplete” gate now distinguishes implemented local administration/manual entitlement management from the still-unimplemented financial provider lifecycle. Phase 8 notification/analytics evidence is recorded separately in [PHASE8_NOTIFICATIONS_ANALYTICS.md](PHASE8_NOTIFICATIONS_ANALYTICS.md).
+
+**Overall launch verdict remains NOT READY.** Payments stay disabled. A verified provider, approved commercial/tax/invoice requirements, secure provider-event handling and reconciliation are required before collecting money. Trusted production administrator provisioning, managed deployment/monitoring, secrets, backups/restore, external review, prior performance/reliability gates and the user-deferred external email staging remain outstanding. Local verification is not approval to deploy or launch.

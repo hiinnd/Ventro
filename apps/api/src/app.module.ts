@@ -14,6 +14,7 @@ import { TicketingModule } from './ticketing/ticketing.module';
 import { EngagementModule } from './engagement/engagement.module';
 import { CertificatesModule } from './certificates/certificates.module';
 import { AiModule } from './ai/ai.module';
+import { BillingModule } from './billing/billing.module';
 import { validateEnvironment, type Environment } from './config/environment';
 
 // Commands may be invoked from the repository root, an individual workspace,
@@ -52,6 +53,7 @@ const environmentFile = resolve(__dirname, '../../../.env');
       }),
     }),
     HealthModule,
+    BillingModule,
     AuthModule,
     OrganizationModule,
     EventsModule,

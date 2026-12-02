@@ -55,6 +55,8 @@ import {
 } from '@ventro/ui';
 import { text } from '../../lib/marketing/site';
 import type { WorkspaceView } from './workspace-screen';
+import { PlatformTools } from '../platform/platform-tools';
+import { BillingPanel } from '../platform/billing-panel';
 
 const messageSchema = z.object({ message: z.string() });
 class WorkspaceError extends Error {
@@ -332,8 +334,8 @@ export function Workspace({
                         )
                       : view === 'platform'
                         ? t(
-                            'Read-only organization directory for authorized platform administrators.',
-                            'دليل المؤسسات للقراءة فقط لمسؤولي المنصة المخوّلين.',
+                            'Organization directory and audited tools for authorized platform administrators.',
+                            'دليل المؤسسات وأدوات موثّقة لمسؤولي المنصة المخوّلين.',
                           )
                         : t(
                             'Keep your organization identity and preferences up to date.',
@@ -863,6 +865,9 @@ export function OrganizationProfile({
           </div>
         </Card>
       )}
+      {organization && organization.role === 'OWNER' && (
+        <BillingPanel locale={locale} organizationId={organization.id} />
+      )}
     </div>
   );
 }
@@ -1342,6 +1347,7 @@ function PlatformDirectory({ locale }: { locale: Locale }) {
           )}
         </p>
       </Card>
+      <PlatformTools locale={locale} onChange={list.refresh} />
       {list.state}
       {list.data?.items.length === 0 && (
         <EmptyState

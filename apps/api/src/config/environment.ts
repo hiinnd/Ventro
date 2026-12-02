@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { defaultPlanCatalog, planCatalogSchema } from '../billing/billing.policy';
 
 function parseUrl(value: string): URL | undefined {
   try {
@@ -19,6 +20,22 @@ export const environmentSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     API_HOST: z.string().min(1).default('127.0.0.1'),
+    BILLING_PLAN_LIMITS: z
+      .string()
+      .default(JSON.stringify(defaultPlanCatalog))
+      .transform((value, ctx) => {
+        try {
+          const parsed = planCatalogSchema.safeParse(JSON.parse(value));
+          if (parsed.success) return parsed.data;
+        } catch {
+          /* Validation reports no environment values. */
+        }
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Expected a complete Free/Pro/Business quota catalog',
+        });
+        return z.NEVER;
+      }),
     AI_PROVIDER: z.enum(['disabled', 'anthropic']).default('disabled'),
     AI_API_KEY: z.string().default(''),
     AI_MODEL: z.string().max(120).default(''),

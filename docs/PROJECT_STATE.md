@@ -505,3 +505,11 @@ No new correctness, import, route, API-contract, migration, authorization, or RT
 
 - The repository now provides registration confirmation/ticket delivery. Dedicated event reminder/update/cancellation and certificate-issued message producers/templates still need their respective event/certificate lifecycle hooks; they are not represented as completed delivery categories.
 - Inbox placement and rendering in external Gmail/Outlook clients cannot be verified from a local Mailpit run. Production requires a configured provider, verified sending domain, SPF/DKIM/DMARC, bounce handling, and provider webhooks before any inbox-delivery claim.
+
+## Current Phase 9 addendum — 2026-12-02
+
+For the latest feature status and evidence, use [FINAL_AUDIT.md](FINAL_AUDIT.md) and [PHASE9_PLATFORM_BILLING.md](PHASE9_PLATFORM_BILLING.md); earlier dated snapshots above remain historical. Phase 8 notification/analytics evidence is in [PHASE8_NOTIFICATIONS_ANALYTICS.md](PHASE8_NOTIFICATIONS_ANALYTICS.md).
+
+Platform statistics, user status, organization archive/restore, event moderation, report/support review, restricted audits and manual Free/Pro/Business access management now extend the existing architecture. Provisional quotas are environment-configurable and enforced server-side without removing existing records or core feature entitlements. This is an access foundation, not a connected payment system: payments remain disabled and financial invoices/provider subscriptions are outstanding. Existing designs are retained, with the user's approved necessary controls in current pages.
+
+The phase report records completed checks, remaining limitations and migration evidence. No production launch or next phase is authorized by this addendum.

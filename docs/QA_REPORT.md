@@ -65,3 +65,9 @@ Mobile performance is a launch blocker. The audited report identifies JavaScript
 ## Next action
 
 Use the controlled pilot described in [LAUNCH_READINESS_REPORT.md](LAUNCH_READINESS_REPORT.md) only after the blockers are resolved or formally risk-accepted by the product owner. It is not authorization to launch publicly.
+
+## Phase 9 evidence addendum — 2026-12-02
+
+Current administration/subscription verification, exact changed files, failed-attempt context and remaining payment requirements are recorded in [PHASE9_PLATFORM_BILLING.md](PHASE9_PLATFORM_BILLING.md) and the latest section of [FINAL_AUDIT.md](FINAL_AUDIT.md). Earlier phase counts and open-feature statements in this report are historical snapshots, not substitutes for those final results. Phase 8 evidence remains in [PHASE8_NOTIFICATIONS_ANALYTICS.md](PHASE8_NOTIFICATIONS_ANALYTICS.md).
+
+The new tests exercise real isolated PostgreSQL/Redis/API services, administrator boundaries, quota races, expiry, manual access changes and preservation of existing rows. No payment provider, production environment, external inbox, sustained load or penetration-test success is asserted.

@@ -19,6 +19,10 @@ import {
   checkInDashboardSchema,
   checkInReceiptSchema,
   analyticsSchema,
+  platformStatisticsSchema,
+  platformListSchemas,
+  billingOverviewSchema,
+  supportListSchema,
 } from '@ventro/types';
 import { authApiUrl } from '../auth/server';
 import { authCookieHeader, isSafeAuthMutation } from '../auth/routes';
@@ -27,15 +31,50 @@ const message = z.object({ message: z.string() });
 export function organizationProxyTarget(resource: string, segments: string[], method: string) {
   if (segments.some((part) => !/^[a-z0-9-]+$/.test(part))) return;
   const path = segments.join('/');
-  if (resource === 'platform')
-    return path === 'organizations' && method === 'GET'
-      ? {
-          path: 'platform/organizations',
-          schema: platformOrganizationListSchema,
-          logo: false,
-          upload: false,
-        }
-      : undefined;
+  if (resource === 'platform') {
+    const route = (schema: z.ZodType) => ({
+      path: 'platform/' + path,
+      schema,
+      logo: false,
+      upload: false,
+    });
+    if (method === 'GET') {
+      if (path === 'organizations') return route(platformOrganizationListSchema);
+      if (path === 'statistics') return route(platformStatisticsSchema);
+      const kind = segments[1];
+      if (segments.length === 2 && segments[0] === 'manage' && kind) {
+        if (kind === 'subscriptions') return route(platformListSchemas.organizations);
+        if (Object.hasOwn(platformListSchemas, kind))
+          return route(platformListSchemas[kind as keyof typeof platformListSchemas]);
+      }
+      if (new RegExp('^subscriptions/' + uuid + '$').test(path))
+        return route(billingOverviewSchema);
+    }
+    if (
+      method === 'PATCH' &&
+      new RegExp(
+        '^((users|organizations)/' +
+          uuid +
+          '/status|events/' +
+          uuid +
+          '/moderation|(subscriptions|support|reports)/' +
+          uuid +
+          ')$',
+      ).test(path)
+    )
+      return route(message);
+    return;
+  }
+  if (resource === 'support' || resource === 'reports') {
+    if (path || !['GET', 'POST'].includes(method) || (resource === 'reports' && method === 'GET'))
+      return;
+    return {
+      path: resource,
+      schema: method === 'GET' ? supportListSchema : z.object({ id: z.uuid() }),
+      logo: false,
+      upload: false,
+    };
+  }
   if (resource !== 'organizations') return;
   const route = (schema: z.ZodType, logo = false, upload = false) => ({
     path: 'organizations' + (path ? '/' + path : ''),
@@ -45,6 +84,10 @@ export function organizationProxyTarget(resource: string, segments: string[], me
   });
   if (!path && ['GET', 'POST'].includes(method))
     return route(method === 'GET' ? organizationListSchema : organizationSchema);
+  if (new RegExp('^' + uuid + '/billing$').test(path) && method === 'GET')
+    return route(billingOverviewSchema);
+  if (new RegExp('^' + uuid + '/billing/cancel$').test(path) && method === 'POST')
+    return route(message);
   if (new RegExp('^' + uuid + '/ai$').test(path) && ['GET', 'POST'].includes(method))
     return route(
       method === 'GET'
@@ -135,7 +178,7 @@ const failure = (status: number, message: string) =>
 export async function proxyOrganization(
   request: Request,
   context: { params: Promise<{ path?: string[] }> },
-  resource: 'organizations' | 'platform',
+  resource: 'organizations' | 'platform' | 'support' | 'reports',
 ) {
   const route = organizationProxyTarget(
     resource,
@@ -147,6 +190,17 @@ export async function proxyOrganization(
   const url = new URL('/api/v1/' + route.path, authApiUrl('session'));
   const seen = new Set<string>();
   for (const [key, value] of incoming.searchParams) {
+    if (route.path.startsWith('platform/manage/')) {
+      if (seen.has(key)) return failure(400, 'Invalid query');
+      seen.add(key);
+      if (
+        (key === 'q' && value.length <= 120) ||
+        (key === 'state' && ['OPEN', 'IN_REVIEW', 'RESOLVED', 'DISMISSED'].includes(value))
+      ) {
+        url.searchParams.set(key, value);
+        continue;
+      }
+    }
     if (route.path.endsWith('/dashboard/analytics')) {
       if (seen.has(key) || !['page', 'range', 'eventId'].includes(key))
         return failure(400, 'Invalid analytics query');

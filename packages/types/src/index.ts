@@ -338,3 +338,4 @@ export {
   evaluateRegistrationAnswers,
   type RegistrationFieldDefinition,
 } from './registration';
+export * from './platform';

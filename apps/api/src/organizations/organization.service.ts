@@ -16,6 +16,7 @@ import { EmailService } from '../auth/email.service';
 import { randomToken, tokenHash } from '../auth/crypto';
 import type { Environment } from '../config/environment';
 import { OrganizationAccessService } from './organization-access.service';
+import { BillingService } from '../billing/billing.service';
 import type {
   AssignRoleDto,
   CreateOrganizationDto,
@@ -70,6 +71,7 @@ export class OrganizationService {
     private readonly audit: AuditService,
     private readonly emails: EmailService,
     private readonly config: ConfigService<Environment, true>,
+    private readonly billing: BillingService,
   ) {}
 
   private async actor(tx: Prisma.TransactionClient, auth: AuthContext) {
@@ -328,6 +330,7 @@ export class OrganizationService {
   }
   invite(auth: AuthContext, id: string, input: InviteMemberDto, context: AuditContext) {
     return this.tenant(auth, id, 'team:write', async (tx) => {
+      await this.billing.assertMember(tx, id);
       if (
         await tx.organizationMember.count({
           where: { organizationId: id, user: { email: input.email } },
@@ -465,6 +468,14 @@ export class OrganizationService {
         await tx.organizationInvitation.findUnique({ where: { id: invitationId } }),
       );
       if (accept) {
+        if (
+          !(await tx.organizationMember.findUnique({
+            where: {
+              organizationId_userId: { organizationId: invitation.organizationId, userId: user.id },
+            },
+          }))
+        )
+          await this.billing.assertMember(tx, invitation.organizationId);
         if (
           (await tx.organizationMember.count({
             where: { organizationId: invitation.organizationId },

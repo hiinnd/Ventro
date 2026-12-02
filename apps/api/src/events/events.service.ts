@@ -13,6 +13,7 @@ import { EmailService } from '../auth/email.service';
 import { PrismaService } from '../database/prisma.service';
 import { EventStatus, EventVisibility, Prisma } from '../generated/prisma/client';
 import { OrganizationService } from '../organizations/organization.service';
+import { BillingService } from '../billing/billing.service';
 import type { EventDraftDto, PublicEventQuery } from './event.dto';
 
 const include = {
@@ -54,6 +55,7 @@ export class EventsService {
     private readonly organizations: OrganizationService,
     private readonly audit: AuditService,
     private readonly emails: EmailService,
+    private readonly billing: BillingService,
   ) {}
   private lockEvent(tx: Prisma.TransactionClient, organizationId: string, id: string) {
     return tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${id}::uuid AND "organizationId" = ${organizationId}::uuid FOR UPDATE`;
@@ -351,6 +353,9 @@ export class EventsService {
       if (row.status === 'CANCELLED')
         throw new ConflictException('Cancelled events cannot change state');
       if (action === 'publish') {
+        if (row.moderationBlockedAt)
+          throw new ConflictException('Event blocked by platform moderation');
+        if (row.status !== 'PUBLISHED') await this.billing.assertPublish(tx, organizationId);
         this.validatePublish(row);
         await tx.event.update({
           where: { id },

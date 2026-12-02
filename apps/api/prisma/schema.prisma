@@ -138,6 +138,9 @@ model User {
   passport           EventPassport?
   notifications      Notification[]
   notificationPreferences NotificationPreference?
+  supportRequests SupportRequest[]
+  contentReports ContentReport[]
+  subscriptionChanges SubscriptionChange[]
 }
 
 model Session {
@@ -194,6 +197,8 @@ model Organization {
   timezone       String                   @default("Asia/Amman") @db.VarChar(80)
   locale         String                   @default("en") @db.VarChar(2)
   archivedAt     DateTime?                @db.Timestamptz(3)
+  subscription OrganizationSubscription?
+  subscriptionHistory SubscriptionChange[]
   createdAt      DateTime                 @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime                 @updatedAt @db.Timestamptz(3)
   members        OrganizationMember[]
@@ -239,6 +244,9 @@ model Event {
   registrationDeadline DateTime?         @db.Timestamptz(3)
   publishedAt          DateTime?         @db.Timestamptz(3)
   cancelledAt          DateTime?         @db.Timestamptz(3)
+  moderationBlockedAt DateTime? @db.Timestamptz(3)
+  moderationReason String @default("") @db.VarChar(500)
+  reports ContentReport[]
   createdAt            DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime          @updatedAt @db.Timestamptz(3)
   organization         Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -260,6 +268,84 @@ model Event {
   @@index([status, visibility, startsAt])
   @@index([status, startsAt])
   @@index([categoryId])
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+  BUSINESS
+}
+
+enum SubscriptionState {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+enum ReviewState {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+// Manual access grants only. These records are never evidence of a payment.
+model OrganizationSubscription {
+  organizationId String @id @db.Uuid
+  plan SubscriptionPlan @default(FREE)
+  state SubscriptionState @default(ACTIVE)
+  endsAt DateTime? @db.Timestamptz(3)
+  revision Int @default(1)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  @@index([state, endsAt])
+}
+
+model SubscriptionChange {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  actorId String @db.Uuid
+  plan SubscriptionPlan
+  state SubscriptionState
+  endsAt DateTime? @db.Timestamptz(3)
+  reason String @db.VarChar(500)
+  revision Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  @@unique([organizationId, revision])
+  @@index([organizationId, createdAt])
+}
+
+model SupportRequest {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  subject String @db.VarChar(180)
+  message String @db.VarChar(4000)
+  state ReviewState @default(OPEN)
+  response String @default("") @db.VarChar(4000)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@index([userId, createdAt])
+  @@index([state, createdAt])
+}
+
+model ContentReport {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  eventId String @db.Uuid
+  reason String @db.VarChar(1000)
+  state ReviewState @default(OPEN)
+  reviewNote String @default("") @db.VarChar(1000)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  @@unique([userId, eventId])
+  @@index([state, createdAt])
 }
 
 model RegistrationForm {
@@ -289,8 +375,9 @@ model Poll {
   createdAt   DateTime   @default(now()) @db.Timestamptz(3)
   launchedAt  DateTime?  @db.Timestamptz(3)
   closedAt    DateTime?  @db.Timestamptz(3)
-  event       Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  createdBy   User       @relation("PollCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  // Preserve the NO ACTION update behavior in the original live-engagement migration.
+  event       Event      @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  createdBy   User       @relation("PollCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: NoAction)
   options     PollOption[]
   votes       PollVote[]
   @@index([eventId, createdAt])
@@ -300,7 +387,7 @@ model PollOption {
   pollId   String @db.Uuid
   label    String @db.VarChar(200)
   position Int @default(0)
-  poll     Poll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  poll     Poll @relation(fields: [pollId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   votes    PollVote[]
   @@index([pollId, position])
 }
@@ -310,9 +397,9 @@ model PollVote {
   optionId String @db.Uuid
   userId   String @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
-  poll     Poll @relation(fields: [pollId], references: [id], onDelete: Cascade)
-  option   PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
-  user     User @relation("PollVotedBy", fields: [userId], references: [id], onDelete: Cascade)
+  poll     Poll @relation(fields: [pollId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  option   PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user     User @relation("PollVotedBy", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   @@unique([pollId, optionId, userId])
   @@index([pollId, userId])
 }
@@ -325,8 +412,8 @@ model Question {
   moderatedAt DateTime? @db.Timestamptz(3)
   answeredAt DateTime? @db.Timestamptz(3)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
-  event    Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  user     User @relation("QuestionAskedBy", fields: [userId], references: [id], onDelete: Cascade)
+  event    Event @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user     User @relation("QuestionAskedBy", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   votes    QuestionVote[]
   @@index([eventId, createdAt])
 }
@@ -335,8 +422,8 @@ model QuestionVote {
   questionId String @db.Uuid
   userId String @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
-  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
-  user User @relation("QuestionVotedBy", fields: [userId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user User @relation("QuestionVotedBy", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   @@unique([questionId, userId])
 }
 

@@ -219,8 +219,8 @@ export function MarketingPageContent({
                   'الحوار أولًا. والالتزام لاحقًا.',
                 )}
                 description={t(
-                  'The proposed packages are a starting point for understanding organizer needs. There are no subscriptions, invoices, payment methods, or published prices in this preview.',
-                  'الباقات المقترحة نقطة بداية لفهم احتياجات المنظمين. لا توجد اشتراكات أو فواتير أو وسائل دفع أو أسعار منشورة في هذه المعاينة.',
+                  'The proposed packages are a starting point for understanding organizer needs. Organization settings show the current foundation plan and usage. Purchasing, invoices, payment methods and published prices remain unavailable.',
+                  'الباقات المقترحة نقطة بداية لفهم احتياجات المنظمين. تعرض إعدادات المؤسسة الخطة التأسيسية الحالية والاستخدام. يظل الشراء والفواتير ووسائل الدفع والأسعار المنشورة غير متاح.',
                 )}
               />
               <BenefitList

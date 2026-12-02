@@ -15,6 +15,7 @@ import { Prisma } from '../generated/prisma/client';
 import { evaluateRegistrationAnswers, registrationSchemaIssue } from '@ventro/types';
 import type { Environment } from '../config/environment';
 import { OrganizationService } from '../organizations/organization.service';
+import { BillingService } from '../billing/billing.service';
 import type {
   RegistrationExportQuery,
   RegistrationListQuery,
@@ -52,6 +53,7 @@ export class RegistrationsService {
     private readonly audit: AuditService,
     private readonly emails: EmailService,
     private readonly config: ConfigService<Environment, true>,
+    private readonly billing: BillingService,
   ) {}
   private checkSchema(input: SaveFormDto) {
     const issue = registrationSchemaIssue(input.fields);
@@ -235,6 +237,7 @@ export class RegistrationsService {
           where: { eventId_attendeeEmail: { eventId: event.id, attendeeEmail } },
         });
         if (existing) throw new ConflictException('You are already registered for this event');
+        await this.billing.assertRegistration(tx, event.organizationId, event.id);
         if (event.capacity !== null) {
           const count = await tx.registration.count({
             where: { eventId: event.id, status: 'CONFIRMED' },
