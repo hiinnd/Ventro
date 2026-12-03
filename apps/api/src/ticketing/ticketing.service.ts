@@ -50,7 +50,12 @@ export class TicketingService {
         id: ticketId,
         guestAccessHash: tokenHash(token),
         guestAccessExpiresAt: { gt: new Date() },
-        registration: { userId: null },
+        revokedAt: null,
+        registration: {
+          userId: null,
+          status: 'CONFIRMED',
+          event: { organization: { archivedAt: null } },
+        },
       },
       include: { registration: { include: { event: true } } },
     });
@@ -155,7 +160,12 @@ export class TicketingService {
       if (ticket.revokedAt) throw new ConflictException('Ticket is already revoked');
       const updated = await tx.ticket.update({
         where: { id: ticketId },
-        data: { revokedAt: new Date(), guestAccessEncrypted: null },
+        data: {
+          revokedAt: new Date(),
+          guestAccessHash: null,
+          guestAccessExpiresAt: null,
+          guestAccessEncrypted: null,
+        },
       });
       await this.audit.write(
         'TICKET_REVOKED',

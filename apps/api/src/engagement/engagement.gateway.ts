@@ -94,7 +94,21 @@ export class EngagementGateway implements OnModuleInit, OnModuleDestroy {
   }
   afterInit(server: Namespace) {
     server.use((client, next) => {
-      void this.context(client)
+      // Bound authentication handshakes before they can query the session store.
+      // Forwarding headers are untrusted; use the actual Socket.IO peer address.
+      const key =
+        this.config.get('AUTH_RATE_NAMESPACE', { infer: true }) +
+        ':engagement:connect:' +
+        privateIdentifier(
+          this.config.get('AUTH_SECRET', { infer: true }),
+          client.handshake.address || 'unknown',
+        );
+      void this.redis
+        .rateLimit(key, 60)
+        .then((result) => {
+          if (result.count > 600) throw new HttpException('Too many live connections', 429);
+          return this.context(client);
+        })
         .then((auth) => {
           client.data.engagementUserId = auth.user.id;
           next();

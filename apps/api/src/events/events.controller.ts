@@ -116,6 +116,8 @@ export class EventsController {
 }
 @ApiTags('Public events')
 @Controller('events')
+@AuthRate('public-event')
+@UseGuards(AuthRateGuard)
 export class PublicEventsController {
   constructor(private readonly events: EventsService) {}
   @Get() list(@Query() q: PublicEventQuery) {

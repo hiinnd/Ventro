@@ -377,7 +377,12 @@ export class EventsService {
         });
         await tx.ticket.updateMany({
           where: { registration: { eventId: id }, revokedAt: null },
-          data: { revokedAt: cancelledAt, guestAccessEncrypted: null },
+          data: {
+            revokedAt: cancelledAt,
+            guestAccessHash: null,
+            guestAccessExpiresAt: null,
+            guestAccessEncrypted: null,
+          },
         });
         await this.emails.enqueueCampaign(tx, id, 'EVENT_CANCELLED', 'cancel');
       }

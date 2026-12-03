@@ -18,6 +18,7 @@ VENTRO has **not** been deployed by this phase. This guide is a controlled deplo
 - Generate and store a unique `AUTH_SECRET` in the host secret manager; never copy local values.
 - Set `NODE_ENV=production`, `SITE_URL=https://<approved-domain>`, `AUTH_APP_URL` to the same HTTPS origin, and exact comma-separated `WEB_ORIGINS`.
 - Set managed `DATABASE_URL` and `REDIS_URL` using TLS where offered. Do not expose either service publicly.
+- Use separate migration-owner and runtime database credentials. In production the API refuses a superuser, role/database creator, RLS-bypass role, owner/member of an owning role, or login with public-schema CREATE. Give the runtime only required application DML/schema usage; review grants for new tables after migrations. See [PHASE10_SECURITY.md](PHASE10_SECURITY.md). Do not use the local bootstrap credential to start production.
 - Set production SMTP credentials, `SMTP_FROM`, legal `CONTACT_EMAIL`, and `LEGAL_OPERATOR_NAME` only after approval.
 - Set `SWAGGER_ENABLED=false` unless access to production API documentation is explicitly controlled.
 - Leave `AI_PROVIDER=disabled` unless a provider agreement, key, data-processing review, limit, and operator approval are complete.
@@ -37,7 +38,7 @@ Redis carries ID-only invalidations between API replicas; each replica revalidat
 1. Build immutable web/API artifacts from a protected commit; run the Phase 15 checks in CI.
 2. Provision managed PostgreSQL, Redis, object storage, secret manager, SMTP, TLS domain, logs, and monitoring.
 3. Take and verify a pre-migration database backup.
-4. Run `pnpm db:deploy` exactly once as a release job, using the production database URL.
+4. Run `pnpm db:deploy` exactly once as a release job, using the separate migration-owner database URL. Supply the restricted runtime URL to API/workers afterward; never retain the migration credential in running services.
 5. Deploy API, then web. Check `GET /api/health/live` and `GET /api/health` through the intended ingress.
 6. Run a smoke test with a dedicated staging/pilot account: registration, organizer access, event publication, ticket, check-in, live room, certificate verification, and private Passport rejection.
 7. Enable indexing only when domain, privacy/terms, contact/legal operator, and monitoring are approved.

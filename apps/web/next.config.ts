@@ -33,6 +33,16 @@ const nextConfig: NextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
         ],
       },
+      // Capability-bearing pages must not forward their query strings to
+      // same-origin navigation or resource requests through Referer.
+      ...[
+        '/:locale(en|ar)/guest-tickets/:path*',
+        '/:locale(en|ar)/registrations/confirmation',
+        '/api/registrations/:path*',
+      ].map((source) => ({
+        source,
+        headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+      })),
     ];
   },
 };

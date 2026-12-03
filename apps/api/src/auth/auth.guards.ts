@@ -5,6 +5,7 @@ import {
   HttpException,
   Injectable,
   ServiceUnavailableException,
+  UnauthorizedException,
   SetMetadata,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -85,6 +86,7 @@ export class AuthOriginGuard implements CanActivate {
 }
 export const AuthRate = (action: string) => SetMetadata('auth-rate-action', action);
 const policies: Record<string, { network: number; account: number; seconds: number }> = {
+  'public-event': { network: 600, account: 300, seconds: 60 },
   'public-proof': { network: 120, account: 120, seconds: 60 },
   'attendee-export': { network: 30, account: 10, seconds: 60 },
   'org-read': { network: 600, account: 300, seconds: 60 },
@@ -107,7 +109,20 @@ export class AuthRateGuard implements CanActivate {
     private readonly config: ConfigService<Environment, true>,
     private readonly reflector: Reflector,
     private readonly cookies: AuthCookieService,
+    private readonly auth: AuthService,
   ) {}
+  private async consume(context: ExecutionContext, key: string, limit: number, seconds: number) {
+    let result: { count: number; retryAfter: number };
+    try {
+      result = await this.redis.rateLimit(key, seconds);
+    } catch {
+      throw new ServiceUnavailableException('Authentication temporarily unavailable');
+    }
+    if (result.count > limit) {
+      context.switchToHttp().getResponse<Response>().setHeader('Retry-After', result.retryAfter);
+      throw new HttpException('Too many attempts. Please try again later.', 429);
+    }
+  }
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<AuthRequest>();
     const action =
@@ -118,45 +133,57 @@ export class AuthRateGuard implements CanActivate {
     const policy = policies[action] ?? policies.profile!;
     const secret = this.config.get('AUTH_SECRET', { infer: true });
     const prefix = this.config.get('AUTH_RATE_NAMESPACE', { infer: true }) + ':' + action + ':';
+    // Reject excess network traffic before any session lookup or password work.
+    await this.consume(
+      context,
+      prefix +
+        'network:' +
+        privateIdentifier(secret, request.ip ?? request.socket.remoteAddress ?? 'unknown'),
+      policy.network,
+      policy.seconds,
+    );
     const body = request.body as Record<string, unknown> | undefined;
     const email =
-      typeof body?.email === 'string' && body.email.length <= 254
+      ['register', 'login', 'forgot'].includes(action) &&
+      typeof body?.email === 'string' &&
+      body.email.length <= 254
         ? normalizeEmail(body.email)
         : undefined;
-    const identifier =
-      email ??
-      (typeof body?.token === 'string' && body.token.length <= 128
-        ? body.token
-        : this.cookies.read(request));
-    const keys = [
-      {
-        key:
-          prefix +
-          'network:' +
-          privateIdentifier(secret, request.ip ?? request.socket.remoteAddress ?? 'unknown'),
-        limit: policy.network,
-      },
-      ...(identifier
-        ? [
-            {
-              key: prefix + 'account:' + privateIdentifier(secret, identifier),
-              limit: policy.account,
-            },
-          ]
-        : []),
-    ];
-    for (const { key, limit } of keys) {
-      let result: { count: number; retryAfter: number };
-      try {
-        result = await this.redis.rateLimit(key, policy.seconds);
-      } catch {
-        throw new ServiceUnavailableException('Authentication temporarily unavailable');
-      }
-      if (result.count > limit) {
-        context.switchToHttp().getResponse<Response>().setHeader('Retry-After', result.retryAfter);
-        throw new HttpException('Too many attempts. Please try again later.', 429);
+    let identifier = email;
+    if (['reset', 'verify'].includes(action)) {
+      identifier =
+        typeof body?.token === 'string' && body.token.length <= 128 ? body.token : undefined;
+    } else if (!['register', 'login', 'forgot'].includes(action)) {
+      const token = this.cookies.read(request);
+      if (token) {
+        try {
+          // Renewal changes the bearer token; every session of the same user
+          // must still share the configured account budget. Body fields cannot
+          // choose the bucket for protected operations (including invitations).
+          identifier = 'user:' + (await this.auth.authenticate(token)).user.id;
+        } catch (error) {
+          if (!(error instanceof UnauthorizedException))
+            throw new ServiceUnavailableException('Authentication temporarily unavailable');
+          identifier = 'invalid-session:' + token;
+        }
       }
     }
+    if (identifier)
+      await this.consume(
+        context,
+        prefix + 'account:' + privateIdentifier(secret, identifier),
+        // Invitations retain their existing per-recipient allowance below;
+        // the actor also shares the existing overall invitation ceiling.
+        action === 'org-invite' ? policy.network : policy.account,
+        policy.seconds,
+      );
+    if (action === 'org-invite' && typeof body?.email === 'string' && body.email.length <= 254)
+      await this.consume(
+        context,
+        prefix + 'recipient:' + privateIdentifier(secret, normalizeEmail(body.email)),
+        policy.account,
+        policy.seconds,
+      );
     return true;
   }
 }

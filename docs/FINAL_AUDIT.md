@@ -20,7 +20,7 @@ The existing two-line modification in
 `apps/web/test/ui/cinematic.spec.ts` predates this audit and was preserved.
 Temporary diagnostic outputs remain ignored under `.local/phase1-audit/`.
 
-> **Subsequent updates:** Phases 2–8 implementation and verification are recorded at the end of this document. The latest Phase 8 update is dated 2026-11-30 above baseline `5924ba6`. The Phase 1 matrices below are a dated audit snapshot, not a claim that all listed defects remain unchanged.
+> **Subsequent updates:** Phases 2–10 implementation and verification are recorded at the end of this document. The latest security review is dated 2026-12-03 above baseline `1dc3ae0`; see [PHASE10_SECURITY.md](PHASE10_SECURITY.md). The Phase 1 matrices below are a dated audit snapshot, not a claim that all listed defects remain unchanged.
 
 ## Scope, methodology, and limits
 
@@ -739,3 +739,26 @@ The final drift check discovered ten legacy engagement relations whose migration
 4. External SMTP/staging verification remains deferred by the user's earlier decision. This phase does not authorize launch, activate payments or advance to another phase.
 
 Overall production verdict remains **NOT READY**; payments must stay disabled.
+
+## Phase 10 — Security and database hardening (2026-12-03)
+
+Baseline: `1dc3ae0`. Detailed source evidence, advisory links, exact changed files, verification ledger and remaining risks: [PHASE10_SECURITY.md](PHASE10_SECURITY.md). No UI/UX, schema or migration changes were made. Main-database preservation is checked separately from disposable integration fixtures.
+
+Confirmed fixes cover revoked/archived guest capability access; account rate budgets that followed renewable cookies or request-selected fields; missing HTTP limits on public event/optional AI reads and a pre-authentication Socket.IO handshake budget; same-origin referrer propagation from bearer-query pages; and vulnerable installed transitive dependencies. A preventive production startup check now rejects privileged/owning runtime database credentials without altering any existing role or record. Invitation recipient protection and existing authenticated registration history are retained.
+
+| Security boundary                                            | Status   | Evidence and limit                                                                                                                                                                                                |
+| ------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Guest revocation, cancellation and archive access            | VERIFIED | Real API checks reject revoked/expired/invalid/claimed capabilities, including legacy retained hashes, and preserve authenticated cancellation history. EN/AR browser cases reject revoked ticket reads.          |
+| Stable actor rate budgets and missing route/handshake limits | VERIFIED | Six rate unit cases and two-process Redis/API security regressions pass; existing invitation recipient limits retained. F41/S02 ingress attribution remains blocked for production.                               |
+| Least-privilege database startup gate                        | VERIFIED | Actual PostgreSQL rejects privileged/schema-creator roles; restricted role denies DDL/history access and persists authorized login/organization/audit operations. Actual production grants/TLS remain unverified. |
+| Capability referrer protection and stored text encoding      | VERIFIED | Production-artifact browser tests pass for EN/AR, actual absent outgoing Referer, PDF headers and non-executing stored script-shaped text. Bearer URLs remain in history/upstream logging surfaces.               |
+| Dependency advisory remediation                              | VERIFIED | Final complete and production pnpm audits both exit 0, zero advisories. No claim about unknown/native/OS vulnerabilities.                                                                                         |
+| Production deployment/security acceptance                    | BLOCKED  | Trusted ingress attribution, real restricted grants, managed services, secret rotation, monitoring, restore rehearsal, privacy/operator approval and independent security/load evidence remain absent.            |
+
+Local verification is complete: `pnpm check` passed, including **48 API + 46 web unit tests**, workspace types, lint and production builds. After the last two build-tool-only security overrides, API rebuild/type checking passed again. Final complete API integration: **136/136 passed in fifteen files**, exit 0; selected production-artifact browser regression: **19/19 passed**, exit 0, including EN/AR, both themes, tenant permissions, three live clients, QR and guest capability protection. Final lint, formatting, test types, schema validation and both dependency audits passed. Earlier probes and the first full run's superseded guest-cancellation expectation are explicitly separated in the phase report.
+
+Read-only snapshots confirm all **39 public tables** retain identical row counts/full-row hashes and all **thirteen migrations** retain identical history/checksums. No schema, migration or main-record change was needed. The exact-value local secret scan found no unexpected matches across 392 tracked/new files and 58 public static files; intentionally public local-development template values are distinguished from production credentials. No production acceptance is inferred from these local checks.
+
+Remaining production blockers: F41/S02 shared BFF network attribution and actual ingress abuse controls; managed-service TLS/private networking and runtime grants; secrets rotation, administrator provisioning, monitoring and rehearsed backup/restore; independent security/load testing; approved public verification privacy/retention; and external SMTP/staging verification, deferred by the user. Guest query credentials still require upstream log redaction and remain in browser history despite no-referrer. Payment/provider gates from Phase 9 remain unchanged.
+
+Overall production verdict remains **NOT READY**. No deployment or next product phase was started.

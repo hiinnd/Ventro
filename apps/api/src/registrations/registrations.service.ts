@@ -344,7 +344,10 @@ export class RegistrationsService {
                 ticket: {
                   guestAccessHash: tokenHash(token ?? ''),
                   guestAccessExpiresAt: { gt: new Date() },
+                  revokedAt: null,
                 },
+                status: 'CONFIRMED',
+                event: { organization: { archivedAt: null } },
               }),
         },
         select: { id: true, status: true, userId: true, event: { select: { slug: true } } },

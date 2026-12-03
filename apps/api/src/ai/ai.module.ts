@@ -22,6 +22,8 @@ import { OrganizationService } from '../organizations/organization.service';
 import { RedisService } from '../redis/redis.service';
 import {
   AuthOriginGuard,
+  AuthRate,
+  AuthRateGuard,
   SessionGuard,
   VerifiedEmailGuard,
   authenticated,
@@ -143,7 +145,8 @@ export class AiService {
   }
 }
 @Controller('organizations/:organizationId/ai')
-@UseGuards(AuthOriginGuard, SessionGuard, VerifiedEmailGuard)
+@AuthRate('org-read')
+@UseGuards(AuthOriginGuard, AuthRateGuard, SessionGuard, VerifiedEmailGuard)
 export class AiController {
   constructor(private readonly ai: AiService) {}
   @Get() status(
@@ -152,7 +155,7 @@ export class AiController {
   ) {
     return this.ai.status(authenticated(request), org);
   }
-  @Post() generate(
+  @Post() @AuthRate('org-write') generate(
     @Req() request: AuthRequest,
     @Param('organizationId', new ParseUUIDPipe({ version: '4' })) org: string,
     @Body() body: GenerateDto,
