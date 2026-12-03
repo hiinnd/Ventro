@@ -1,7 +1,10 @@
 'use client';
 import { useState } from 'react';
 import type { Locale } from '@ventro/types';
-import { Button, EmptyState, FormField, Icon, Input } from '@ventro/ui';
+import { Button } from '@ventro/ui/button';
+import { EmptyState } from '@ventro/ui/feedback';
+import { FormField, Input } from '@ventro/ui/core';
+import { Icon } from '@ventro/ui/icon';
 import { text } from '../../lib/marketing/site';
 
 export function FAQSearch({

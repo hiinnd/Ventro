@@ -1,5 +1,5 @@
 'use client';
-import { Button } from '@ventro/ui';
+import { Button } from '@ventro/ui/button';
 export default function ErrorPage({ reset }: { reset: () => void }) {
   return (
     <main className="mx-auto max-w-xl px-6 py-24">

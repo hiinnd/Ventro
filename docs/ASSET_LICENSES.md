@@ -24,3 +24,7 @@ The gallery adds these locally served illustrative images under the [Unsplash Li
 | `networking.webp` | [Antenna — people gathering](https://unsplash.com/photos/cw-cj_nFa14)                        | Resized to 1400px, WebP quality 78; 111,928 bytes. |
 
 `node scripts/fetch-cinematic-assets.mjs` downloads these images and appends their dimensions, hashes, source URLs, and blur placeholders to the existing media manifest. Existing photographs remain intact. No image download is required at runtime. Gallery categories are illustrative; the images are not evidence of specific universities, training programs, or VENTRO-operated events.
+
+## Font delivery copies — 2026-12-04
+
+`apps/web/public/fonts/` contains six byte-identical WOFF2 copies from the existing Fontsource 5.3.0 packages: Inter Latin variable, Plus Jakarta Sans Latin variable, and IBM Plex Sans Arabic at weights 400/500/600/700. Content-hashed filenames, locale-specific preloads and immutable delivery change loading only. The same family names, glyph files and SIL OFL notices linked above are retained; no font or photography redesign is introduced. Production browser regressions compare the served bytes directly with their installed package sources. See [PHASE11_PERFORMANCE.md](PHASE11_PERFORMANCE.md).

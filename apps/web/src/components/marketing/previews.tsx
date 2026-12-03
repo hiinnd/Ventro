@@ -5,17 +5,12 @@ import { useAnimate } from 'motion/react-mini';
 import Image from 'next/image';
 import Link from 'next/link';
 import type { Locale } from '@ventro/types';
-import {
-  Badge,
-  BrandLogo,
-  Button,
-  Icon,
-  Modal,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@ventro/ui';
+import { Badge } from '@ventro/ui/core';
+import { BrandLogo } from '@ventro/ui/brand-logo';
+import { Button } from '@ventro/ui/button';
+import { Icon } from '@ventro/ui/icon';
+import { Modal } from '@ventro/ui/overlays';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@ventro/ui/selection';
 import { route, text } from '../../lib/marketing/site';
 import type { featureItems } from '../../lib/marketing/content';
 import { MarketingIcon } from './icon';

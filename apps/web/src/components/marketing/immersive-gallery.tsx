@@ -2,7 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import type { Locale } from '@ventro/types';
 import { text } from '../../lib/marketing/site';
-import { Reveal } from './motion';
+import { Reveal } from './reveal';
 
 export function ImmersiveGallery({ locale }: { locale: Locale }) {
   const t = (en: string, ar: string) => text(locale, en, ar);

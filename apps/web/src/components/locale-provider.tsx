@@ -1,6 +1,8 @@
 'use client';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { DirectionProvider, ToastProvider, TooltipProvider } from '@ventro/ui';
+import { DirectionProvider } from '@ventro/ui/direction';
+import { ToastProvider } from '@ventro/ui/feedback';
+import { TooltipProvider } from '@ventro/ui/overlays';
 import type { Locale } from '@ventro/types';
 
 const LocaleContext = createContext<{ locale: Locale; setLocale: (locale: Locale) => void } | null>(

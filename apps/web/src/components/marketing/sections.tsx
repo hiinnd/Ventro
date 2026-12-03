@@ -2,12 +2,14 @@ import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { Locale } from '@ventro/types';
-import { Badge, Button, Icon } from '@ventro/ui';
+import { Badge } from '@ventro/ui/core';
+import { Button } from '@ventro/ui/button';
+import { Icon } from '@ventro/ui/icon';
 import photos from '../../../public/media/manifest.json';
 import { faqItems, featureItems, plans } from '../../lib/marketing/content';
 import { route, text } from '../../lib/marketing/site';
 import { MarketingIcon } from './icon';
-import { Reveal } from './motion';
+import { Reveal } from './reveal';
 
 export function SectionHeading({
   eyebrow,

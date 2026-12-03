@@ -33,6 +33,10 @@ const nextConfig: NextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
         ],
       },
+      {
+        source: '/fonts/:font',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
       // Capability-bearing pages must not forward their query strings to
       // same-origin navigation or resource requests through Referer.
       ...[

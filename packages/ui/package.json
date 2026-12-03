@@ -7,7 +7,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css",
-    "./brand-geometry": "./src/brand-geometry.ts"
+    "./brand-geometry": "./src/brand-geometry.ts",
+    "./button": "./src/button.tsx",
+    "./brand-logo": "./src/brand-logo.tsx",
+    "./icon": "./src/icon.tsx",
+    "./core": "./src/core.tsx",
+    "./selection": "./src/selection.tsx",
+    "./overlays": "./src/overlays.tsx",
+    "./feedback": "./src/feedback.tsx",
+    "./direction": "./src/direction.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

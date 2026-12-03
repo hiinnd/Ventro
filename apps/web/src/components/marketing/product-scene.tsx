@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Badge, BrandLogo, Button, Input } from '@ventro/ui';
+import { Badge, Input } from '@ventro/ui/core';
+import { BrandLogo } from '@ventro/ui/brand-logo';
+import { Button } from '@ventro/ui/button';
 import type { Locale } from '@ventro/types';
 import { text } from '../../lib/marketing/site';
 import { QrArtwork } from './qr-artwork';

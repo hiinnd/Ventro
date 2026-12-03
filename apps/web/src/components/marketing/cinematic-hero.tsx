@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { Button, BrandLogo } from '@ventro/ui';
+import { Button } from '@ventro/ui/button';
+import { BrandLogo } from '@ventro/ui/brand-logo';
 import type { Locale } from '@ventro/types';
 import { text } from '../../lib/marketing/site';
 import { QrArtwork } from './qr-artwork';

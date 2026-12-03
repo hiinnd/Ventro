@@ -121,6 +121,11 @@ for (const locale of ['en', 'ar'] as const)
           where: { registrationId: registration.id },
         });
         const guest = await guestContext.newPage();
+        const leakedReferrers: string[] = [];
+        guest.on('request', (request) => {
+          if (request.headers().referer?.includes('token='))
+            leakedReferrers.push(new URL(request.url()).pathname);
+        });
         const confirmation = await guest.goto(
           '/' +
             locale +
@@ -173,6 +178,8 @@ for (const locale of ['en', 'ar'] as const)
         await expect(
           guest.getByText('Security guest ' + locale, { exact: true }),
         ).not.toBeVisible();
+        // Include font/resource preloads, not just fetches after hydration.
+        expect(leakedReferrers).toEqual([]);
       } finally {
         await guestContext.close();
       }

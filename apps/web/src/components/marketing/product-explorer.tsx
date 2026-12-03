@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import type { Locale } from '@ventro/types';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@ventro/ui';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@ventro/ui/selection';
 import { text } from '../../lib/marketing/site';
 import { journey, ProductScene } from './product-scene';
 

@@ -1,47 +1,8 @@
 'use client';
 import { domAnimation, LazyMotion, useReducedMotion, useScroll, useTransform } from 'motion/react';
 import * as m from 'motion/react-m';
-import { animate } from 'motion/mini';
-import { inView } from 'motion';
-import { useEffect, useRef, type ReactNode } from 'react';
+export { Reveal } from './reveal';
 
-export function Reveal({
-  children,
-  className,
-  delay = 0,
-}: {
-  children: ReactNode;
-  className?: string;
-  delay?: number;
-}) {
-  const reduced = useReducedMotion();
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = ref.current;
-    if (reduced || !element) return;
-    let animation: { cancel: () => void } | undefined;
-    const stop = inView(
-      element,
-      () => {
-        animation = animate(
-          element,
-          { transform: ['translateY(14px)', 'translateY(0px)'] },
-          { duration: 0.5, delay },
-        );
-      },
-      { amount: 0.12 },
-    );
-    return () => {
-      stop();
-      animation?.cancel();
-    };
-  }, [reduced, delay]);
-  return (
-    <div ref={ref} className={className}>
-      {children}
-    </div>
-  );
-}
 export function HeroAtmosphere() {
   const reduced = useReducedMotion();
   const { scrollY } = useScroll();

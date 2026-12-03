@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import type { Locale } from '@ventro/types';
+import { BrandLogo } from '@ventro/ui/brand-logo';
+import { Button } from '@ventro/ui/button';
 import {
-  BrandLogo,
-  Button,
   Dialog,
   DialogClose,
   DialogContent,
@@ -14,8 +14,8 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-  Icon,
-} from '@ventro/ui';
+} from '@ventro/ui/overlays';
+import { Icon } from '@ventro/ui/icon';
 import { useLocale } from '../locale-provider';
 import { route, text, type PublicPage } from '../../lib/marketing/site';
 

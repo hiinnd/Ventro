@@ -640,6 +640,9 @@ describe('Phase 4 event and registration workflows with real isolated services',
     expect(history.body.items.find((r: { id: string }) => r.id === account.body.id).status).toBe(
       'CANCELLED',
     );
+    await call(participant, 'get', 'registrations/' + account.body.id + '/receipt')
+      .expect(200)
+      .expect((r) => expect(r.body.status).toBe('CANCELLED'));
     await call(
       undefined,
       'get',
@@ -647,9 +650,17 @@ describe('Phase 4 event and registration workflows with real isolated services',
         guestReceipt.body.id +
         '/receipt?token=' +
         guestReceipt.body.confirmationToken,
-    )
-      .expect(200)
-      .expect((r) => expect(r.body.status).toBe('CANCELLED'));
+    ).expect(404);
+    expect(
+      await db.ticket.count({
+        where: {
+          registrationId: guestReceipt.body.id as string,
+          guestAccessHash: null,
+          guestAccessExpiresAt: null,
+          guestAccessEncrypted: null,
+        },
+      }),
+    ).toBe(1);
     await call(owner, 'post', base(row.id) + '/publish').expect(409);
     await call(owner, 'post', base(row.id) + '/registration-form', { fields: [] }).expect(409);
   });

@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import type { Locale } from '@ventro/types';
-import { Button } from '@ventro/ui';
+import { Button } from '@ventro/ui/button';
 import { featureItems } from '../../lib/marketing/content';
 import { route, text } from '../../lib/marketing/site';
-import { Reveal } from './motion';
+import { Reveal } from './reveal';
 import { CinematicHero } from './cinematic-hero';
 import { DeferredStory } from './deferred-story';
 import { StoryPoster } from './story-poster';

@@ -2,7 +2,6 @@ import Link from 'next/link';
 import type { Locale } from '@ventro/types';
 import {
   Badge,
-  Icon,
   Table,
   TableBody,
   TableCaption,
@@ -10,7 +9,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@ventro/ui';
+} from '@ventro/ui/core';
+import { Icon } from '@ventro/ui/icon';
 import { faqItems, featureItems, pageContent } from '../../lib/marketing/content';
 import { site } from '../../lib/marketing/config';
 import { route, text, type PublicPage } from '../../lib/marketing/site';
@@ -18,7 +18,7 @@ import { ContactForm } from './contact-form';
 import { FAQSearch } from './faq-search';
 import { MarketingHome } from './home';
 import { MarketingIcon } from './icon';
-import { Reveal } from './motion';
+import { Reveal } from './reveal';
 import { EventGallery, PreviewBadge, ProductPreview } from './previews';
 import {
   BenefitList,

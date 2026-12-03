@@ -2,18 +2,16 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Locale } from '@ventro/types';
+import { Button } from '@ventro/ui/button';
+import { FormField, Input, Textarea } from '@ventro/ui/core';
 import {
-  Button,
-  FormField,
-  Input,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Textarea,
-  useToast,
-} from '@ventro/ui';
+} from '@ventro/ui/selection';
+import { useToast } from '@ventro/ui/feedback';
 import { route, text } from '../../lib/marketing/site';
 
 export function ContactForm({
