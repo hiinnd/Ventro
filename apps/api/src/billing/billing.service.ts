@@ -17,26 +17,26 @@ export class BillingService {
   }
   async overview(tx: Prisma.TransactionClient, organizationId: string, page = 1) {
     const policy = await this.policy(tx, organizationId);
-    const [members, publishedEvents, items, total] = await Promise.all([
-      tx.organizationMember.count({ where: { organizationId } }),
-      tx.event.count({ where: { organizationId, status: 'PUBLISHED' } }),
-      tx.subscriptionChange.findMany({
-        where: { organizationId },
-        orderBy: { revision: 'desc' },
-        take: 25,
-        skip: (page - 1) * 25,
-        select: {
-          id: true,
-          plan: true,
-          state: true,
-          endsAt: true,
-          reason: true,
-          revision: true,
-          createdAt: true,
-        },
-      }),
-      tx.subscriptionChange.count({ where: { organizationId } }),
-    ]);
+    const members = await tx.organizationMember.count({ where: { organizationId } });
+    const publishedEvents = await tx.event.count({
+      where: { organizationId, status: 'PUBLISHED' },
+    });
+    const items = await tx.subscriptionChange.findMany({
+      where: { organizationId },
+      orderBy: { revision: 'desc' },
+      take: 25,
+      skip: (page - 1) * 25,
+      select: {
+        id: true,
+        plan: true,
+        state: true,
+        endsAt: true,
+        reason: true,
+        revision: true,
+        createdAt: true,
+      },
+    });
+    const total = await tx.subscriptionChange.count({ where: { organizationId } });
     return {
       ...policy,
       catalog: this.config.get('BILLING_PLAN_LIMITS', { infer: true }),

@@ -53,10 +53,11 @@ function call(
   if (method !== 'get') req.send(body ?? {});
   return req;
 }
-async function login(address: string) {
-  const response = await call(undefined, 'post', 'auth/login', { email: address, password }).expect(
-    200,
-  );
+async function login(address: string, secret = password) {
+  const response = await call(undefined, 'post', 'auth/login', {
+    email: address,
+    password: secret,
+  }).expect(200);
   const cookie = (response.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
   return { id: String(response.body.user.id), email: address, cookie };
 }
@@ -535,10 +536,10 @@ describe('organization isolation and RBAC with isolated PostgreSQL, real Redis a
     await call(undefined, 'post', 'auth/register', {
       email: address,
       name: 'Invited real account',
-      password,
+      password: 'Invite!26',
       locale: 'en',
     }).expect(202);
-    const recipient = await login(address);
+    const recipient = await login(address, 'Invite!26');
     await call(recipient, 'post', 'organizations/invitations/resolve', { token: raw }).expect(403);
     const verification = await db.emailVerificationToken.findFirstOrThrow({
       where: { userId: recipient.id, usedAt: null },

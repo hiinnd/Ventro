@@ -365,18 +365,16 @@ export class RegistrationsService {
   async mine(auth: AuthContext, page: number) {
     return this.orgs.withVerifiedActor(auth, async (tx) => {
       const where = { userId: auth.user.id };
-      const [rows, total] = await Promise.all([
-        tx.registration.findMany({
-          where,
-          include: {
-            event: { select: { title: true, slug: true, startsAt: true, timezone: true } },
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          skip: (page - 1) * 25,
-          take: 25,
-        }),
-        tx.registration.count({ where }),
-      ]);
+      const rows = await tx.registration.findMany({
+        where,
+        include: {
+          event: { select: { title: true, slug: true, startsAt: true, timezone: true } },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * 25,
+        take: 25,
+      });
+      const total = await tx.registration.count({ where });
       return {
         items: rows.map((r) => ({
           id: r.id,
@@ -482,18 +480,16 @@ export class RegistrationsService {
             }
           : {}),
       };
-      const [rows, total] = await Promise.all([
-        tx.registration.findMany({
-          where,
-          include: {
-            answers: { include: { formField: { select: { key: true, label: true } } } },
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          skip: (q.page - 1) * 25,
-          take: 25,
-        }),
-        tx.registration.count({ where }),
-      ]);
+      const rows = await tx.registration.findMany({
+        where,
+        include: {
+          answers: { include: { formField: { select: { key: true, label: true } } } },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (q.page - 1) * 25,
+        take: 25,
+      });
+      const total = await tx.registration.count({ where });
       return {
         items: rows.map((r) => ({
           id: r.id,

@@ -141,6 +141,31 @@ export function renderTransactionalEmail(
   const arabic = payload.locale === 'ar';
   const t = (en: string, ar: string) => (arabic ? ar : en);
   const [subject, instructions, cta] = copy[payload.locale][kind];
+  const accountMessage = kind === 'VERIFY_EMAIL' || kind === 'PASSWORD_RESET';
+  const accountLabel =
+    kind === 'VERIFY_EMAIL'
+      ? t('ACCOUNT VERIFICATION', 'تأكيد الحساب')
+      : t('PASSWORD RECOVERY', 'استعادة كلمة المرور');
+  const validity =
+    kind === 'VERIFY_EMAIL'
+      ? t(
+          'Valid for 24 hours from your request · One use only',
+          'صالح لمدة ٢٤ ساعة من وقت الطلب · يُستخدم مرة واحدة',
+        )
+      : t(
+          'Valid for 30 minutes from your request · One use only',
+          'صالح لمدة ٣٠ دقيقة من وقت الطلب · يُستخدم مرة واحدة',
+        );
+  const accountNotice =
+    kind === 'VERIFY_EMAIL'
+      ? t(
+          'If you did not create a VENTRO account, you can ignore this message. Your email will not be verified without your confirmation.',
+          'إذا لم تنشئ حسابًا في VENTRO، يمكنك تجاهل هذه الرسالة. لن يُؤكّد بريدك دون موافقتك.',
+        )
+      : t(
+          'If you did not request a password reset, ignore this message. Your password will stay unchanged.',
+          'إذا لم تطلب إعادة تعيين كلمة المرور، تجاهل هذه الرسالة. ستبقى كلمة مرورك دون تغيير.',
+        );
   const e = escapeEmailHtml;
   const event = payload.event;
   const support = event?.supportEmail || supportEmail;
@@ -201,11 +226,13 @@ export function renderTransactionalEmail(
     subject,
     greeting,
     instructions,
+    ...(accountMessage ? [validity] : []),
     '',
     ...details.map(([label, value]) => label + ': ' + value),
     '',
     ...(link && cta ? [cta, link, ''] : []),
     noTicketLink,
+    ...(accountMessage ? [accountNotice] : []),
     safety,
     '',
     t('Support: ', 'الدعم: ') + support,
@@ -219,16 +246,18 @@ export function renderTransactionalEmail(
     .join('\n');
   const html = `<!doctype html><html lang="${payload.locale}" dir="${arabic ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;background:#F6F7FB;color:#101B35;font-family:Arial,Tahoma,sans-serif;">
-<div style="display:none;max-height:0;overflow:hidden;">${e(subject)}</div>
+<div style="display:none;max-height:0;overflow:hidden;">${e(subject)}${accountMessage ? ' — ' + e(validity) : ''}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F7FB;"><tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-collapse:collapse;direction:${arabic ? 'rtl' : 'ltr'};text-align:${arabic ? 'right' : 'left'};">
-<tr><td style="padding:24px;background:#101B35;"><img src="cid:ventro-logo" width="210" height="45" alt="VENTRO" style="display:block;max-width:100%;height:auto;"><p style="margin:12px 0 0;color:#9B8CFF;font-size:12px;">${e(t('Every Event. Beyond the Moment.', 'كل فعالية. أبعد من اللحظة.'))}</p></td></tr>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-collapse:collapse;${accountMessage ? 'border:1px solid #E4E5EF;border-radius:16px;overflow:hidden;' : ''}direction:${arabic ? 'rtl' : 'ltr'};text-align:${arabic ? 'right' : 'left'};">
+<tr><td bgcolor="#101B35"${accountMessage ? ' align="center"' : ''} style="padding:${accountMessage ? '32px 24px' : '24px'};background:#101B35;"><img src="cid:ventro-logo" width="210" height="43" alt="VENTRO" style="display:block;max-width:100%;height:auto;${accountMessage ? 'margin:0 auto;' : ''}"><p style="margin:12px 0 0;color:#9B8CFF;font-size:12px;">${e(t('Every Event. Beyond the Moment.', 'كل فعالية. أبعد من اللحظة.'))}</p></td></tr>
 ${options.cover ? `<tr><td><img src="cid:ventro-event-cover" width="600" alt="${e(event?.title ?? '')}" style="display:block;width:100%;height:auto;"></td></tr>` : ''}
-<tr><td style="padding:28px 24px;"><h1 style="margin:0 0 20px;font-size:26px;line-height:1.4;">${e(subject)}</h1><p style="line-height:1.8;">${e(greeting)}</p><p style="line-height:1.8;color:#252B42;">${e(instructions)}</p>
+<tr><td style="padding:28px 24px;">${accountMessage ? `<p style="margin:0 0 12px;color:#4D438F;font-size:11px;font-weight:bold;letter-spacing:${arabic ? '0' : '1.5px'};">${e(accountLabel)}</p>` : ''}<h1 style="margin:0 0 20px;font-size:26px;line-height:1.4;">${e(subject)}</h1><p style="line-height:1.8;">${e(greeting)}</p><p style="line-height:1.8;color:#252B42;">${e(instructions)}</p>
+${accountMessage ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:12px 16px;background:#F6F7FB;border:1px solid #E4E5EF;border-radius:8px;font-size:13px;line-height:1.8;color:#252B42;">${e(validity)}</td></tr></table>` : ''}
 ${details.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F7FB;">${details.map(([label, value]) => `<tr><td style="padding:12px 16px;word-break:break-word;"><strong style="font-size:12px;color:#52596D;">${e(label)}</strong><p style="margin:6px 0 0;line-height:1.7;white-space:pre-line;">${e(value)}</p></td></tr>`).join('')}</table>` : ''}
 ${options.qr ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 0;"><p style="font-weight:bold;">${e(t('Your check-in QR code', 'رمز QR الخاص بالدخول'))}</p><img src="cid:ventro-ticket-qr" width="220" height="220" alt="${e(t('Your check-in QR code', 'رمز QR الخاص بالدخول'))}" style="display:block;background:white;"></td></tr></table>` : ''}
 ${link && cta ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px auto;"><tr><td bgcolor="#5CE1C6" style="border-radius:8px;text-align:center;"><a href="${e(link)}" style="display:inline-block;padding:15px 24px;color:#101B35;font-weight:bold;text-decoration:none;line-height:1.5;">${e(cta)}</a></td></tr></table><p style="font-size:12px;line-height:1.7;word-break:break-all;">${e(t('If the button does not work, open this secure link:', 'إذا لم يعمل الزر، افتح هذا الرابط الآمن:'))}<br><a href="${e(link)}" style="color:#4D438F;">${e(link)}</a></p>` : ''}
 ${noTicketLink ? `<p style="line-height:1.7;">${e(noTicketLink)}</p>` : ''}
+${accountMessage ? `<p style="margin:24px 0 12px;font-size:13px;line-height:1.8;color:#52596D;">${e(accountNotice)}</p>` : ''}
 <p style="font-size:12px;line-height:1.8;color:#52596D;">${e(safety)}</p></td></tr>
 <tr><td style="padding:24px;background:#F6F7FB;font-size:12px;line-height:1.8;color:#52596D;"><p style="margin:0 0 8px;">${e(t('Need help? Contact ', 'تحتاج للمساعدة؟ تواصل عبر '))}<a href="mailto:${e(support)}" style="color:#4D438F;">${e(support)}</a></p><p style="margin:0;">${e(t('This is a transactional message from VENTRO. Please keep it for your records.', 'هذه رسالة معاملات من VENTRO. يرجى الاحتفاظ بها للرجوع إليها.'))}</p><p style="margin:12px 0 0;font-weight:bold;">VENTRO</p></td></tr>
 </table></td></tr></table></body></html>`;

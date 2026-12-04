@@ -67,17 +67,15 @@ export class EngagementService {
       select: { id: true, organizationId: true, title: true, slug: true, status: true },
     });
     if (!event) throw new NotFoundException('Event room is unavailable');
-    const [member, registration] = await Promise.all([
-      tx.organizationMember.findUnique({
-        where: {
-          organizationId_userId: { organizationId: event.organizationId, userId: auth.user.id },
-        },
-        select: { role: true },
-      }),
-      tx.registration.count({
-        where: { eventId, userId: auth.user.id, status: 'CONFIRMED', ticket: { revokedAt: null } },
-      }),
-    ]);
+    const member = await tx.organizationMember.findUnique({
+      where: {
+        organizationId_userId: { organizationId: event.organizationId, userId: auth.user.id },
+      },
+      select: { role: true },
+    });
+    const registration = await tx.registration.count({
+      where: { eventId, userId: auth.user.id, status: 'CONFIRMED', ticket: { revokedAt: null } },
+    });
     const staff = member && ['OWNER', 'EVENT_MANAGER', 'CHECK_IN_STAFF'].includes(member.role);
     if (!staff && !registration) throw new NotFoundException('Event room is unavailable');
     return event;

@@ -56,27 +56,21 @@ export class PlatformService {
   }
   stats(auth: AuthContext) {
     return this.admin(auth, false, async (tx) => {
-      const [
-        users,
-        activeUsers,
-        organizations,
-        publishedEvents,
-        registrations,
-        checkIns,
-        openReports,
-        openSupport,
-        grants,
-      ] = await Promise.all([
-        tx.user.count(),
-        tx.user.count({ where: { status: 'ACTIVE' } }),
-        tx.organization.count({ where: { archivedAt: null } }),
-        tx.event.count({ where: { status: 'PUBLISHED', organization: { archivedAt: null } } }),
-        tx.registration.count({ where: { status: 'CONFIRMED' } }),
-        tx.checkIn.count(),
-        tx.contentReport.count({ where: { state: { in: ['OPEN', 'IN_REVIEW'] } } }),
-        tx.supportRequest.count({ where: { state: { in: ['OPEN', 'IN_REVIEW'] } } }),
-        tx.organizationSubscription.count(),
-      ]);
+      const users = await tx.user.count();
+      const activeUsers = await tx.user.count({ where: { status: 'ACTIVE' } });
+      const organizations = await tx.organization.count({ where: { archivedAt: null } });
+      const publishedEvents = await tx.event.count({
+        where: { status: 'PUBLISHED', organization: { archivedAt: null } },
+      });
+      const registrations = await tx.registration.count({ where: { status: 'CONFIRMED' } });
+      const checkIns = await tx.checkIn.count();
+      const openReports = await tx.contentReport.count({
+        where: { state: { in: ['OPEN', 'IN_REVIEW'] } },
+      });
+      const openSupport = await tx.supportRequest.count({
+        where: { state: { in: ['OPEN', 'IN_REVIEW'] } },
+      });
+      const grants = await tx.organizationSubscription.count();
       return {
         users,
         activeUsers,
@@ -106,97 +100,85 @@ export class PlatformService {
         const where: Prisma.UserWhereInput = search
           ? { OR: [{ name: search }, { email: search }] }
           : {};
-        [items, total] = await Promise.all([
-          tx.user.findMany({ where, select: userSelect, orderBy, ...paging(q) }),
-          tx.user.count({ where }),
-        ]);
+        items = await tx.user.findMany({ where, select: userSelect, orderBy, ...paging(q) });
+        total = await tx.user.count({ where });
       } else if (resource === 'organizations' || resource === 'subscriptions') {
         const where: Prisma.OrganizationWhereInput = search
           ? { OR: [{ name: search }, { slug: search }] }
           : {};
-        const [rows, count] = await Promise.all([
-          tx.organization.findMany({
-            where,
-            orderBy,
-            ...paging(q),
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-              archivedAt: true,
-              createdAt: true,
-              subscription: true,
-              _count: { select: { members: true, events: true } },
-            },
-          }),
-          tx.organization.count({ where }),
-        ]);
+        const rows = await tx.organization.findMany({
+          where,
+          orderBy,
+          ...paging(q),
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            archivedAt: true,
+            createdAt: true,
+            subscription: true,
+            _count: { select: { members: true, events: true } },
+          },
+        });
+        const count = await tx.organization.count({ where });
         items = rows.map((row) => ({ ...row, effectivePlan: effectivePlan(row.subscription) }));
         total = count;
       } else if (resource === 'events') {
         const where: Prisma.EventWhereInput = search
           ? { OR: [{ title: search }, { slug: search }] }
           : {};
-        [items, total] = await Promise.all([
-          tx.event.findMany({
-            where,
-            orderBy,
-            ...paging(q),
-            select: {
-              id: true,
-              title: true,
-              slug: true,
-              status: true,
-              organizationId: true,
-              moderationBlockedAt: true,
-              moderationReason: true,
-              createdAt: true,
-            },
-          }),
-          tx.event.count({ where }),
-        ]);
+        items = await tx.event.findMany({
+          where,
+          orderBy,
+          ...paging(q),
+          select: {
+            id: true,
+            title: true,
+            slug: true,
+            status: true,
+            organizationId: true,
+            moderationBlockedAt: true,
+            moderationReason: true,
+            createdAt: true,
+          },
+        });
+        total = await tx.event.count({ where });
       } else if (resource === 'reports') {
         const where: Prisma.ContentReportWhereInput = {
           state: q.state,
           ...(search ? { reason: search } : {}),
         };
-        [items, total] = await Promise.all([
-          tx.contentReport.findMany({
-            where,
-            orderBy,
-            ...paging(q),
-            include: { event: { select: { title: true, slug: true, status: true } } },
-          }),
-          tx.contentReport.count({ where }),
-        ]);
+        items = await tx.contentReport.findMany({
+          where,
+          orderBy,
+          ...paging(q),
+          include: { event: { select: { title: true, slug: true, status: true } } },
+        });
+        total = await tx.contentReport.count({ where });
       } else if (resource === 'support') {
         const where: Prisma.SupportRequestWhereInput = {
           state: q.state,
           ...(search ? { OR: [{ subject: search }, { message: search }] } : {}),
         };
-        [items, total] = await Promise.all([
-          tx.supportRequest.findMany({ where, orderBy, ...paging(q) }),
-          tx.supportRequest.count({ where }),
-        ]);
+        items = await tx.supportRequest.findMany({ where, orderBy, ...paging(q) });
+        total = await tx.supportRequest.count({ where });
       } else if (resource === 'audit') {
         const where: Prisma.AuditLogWhereInput = search ? { action: search } : {};
         // Explicit projection: network hashes, credential payloads and arbitrary legacy metadata stay private.
-        [items, total] = await Promise.all([
-          tx.auditLog.findMany({
-            where,
-            orderBy,
-            ...paging(q),
-            select: {
-              id: true,
-              actorId: true,
-              organizationId: true,
-              action: true,
-              createdAt: true,
-              requestId: true,
-            },
-          }),
-          tx.auditLog.count({ where }),
-        ]);
+        items = await tx.auditLog.findMany({
+          where,
+          orderBy,
+          ...paging(q),
+          select: {
+            id: true,
+            actorId: true,
+            organizationId: true,
+            action: true,
+            createdAt: true,
+            requestId: true,
+          },
+        });
+        total = await tx.auditLog.count({ where });
         await this.audit.write(
           'PLATFORM_AUDIT_ACCESSED',
           auth.user.id,

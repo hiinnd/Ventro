@@ -133,16 +133,14 @@ export class OrganizationService {
     return this.db.$transaction(async (tx) => {
       await this.actor(tx, auth);
       const where = { userId: auth.user.id, organization: { archivedAt: null } };
-      const [rows, total] = await Promise.all([
-        tx.organizationMember.findMany({
-          where,
-          orderBy: [{ createdAt: 'asc' }, { organizationId: 'asc' }],
-          skip: (page - 1) * PAGE_SIZE,
-          take: PAGE_SIZE,
-          select: { role: true, organization: { select: orgSelect } },
-        }),
-        tx.organizationMember.count({ where }),
-      ]);
+      const rows = await tx.organizationMember.findMany({
+        where,
+        orderBy: [{ createdAt: 'asc' }, { organizationId: 'asc' }],
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+        select: { role: true, organization: { select: orgSelect } },
+      });
+      const total = await tx.organizationMember.count({ where });
       return {
         items: rows.map(({ role, organization: { logo, ...org } }) => ({
           ...org,
@@ -225,16 +223,16 @@ export class OrganizationService {
   }
   members(auth: AuthContext, id: string, page: number) {
     return this.tenant(auth, id, 'team:read', async (tx) => {
-      const [rows, total] = await Promise.all([
-        tx.organizationMember.findMany({
-          where: { organizationId: id },
-          skip: (page - 1) * PAGE_SIZE,
-          take: PAGE_SIZE,
-          orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
-          include: { user: { select: { name: true, email: true } } },
-        }),
-        tx.organizationMember.count({ where: { organizationId: id } }),
-      ]);
+      const rows = await tx.organizationMember.findMany({
+        where: { organizationId: id },
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+        orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
+        include: { user: { select: { name: true, email: true } } },
+      });
+      const total = await tx.organizationMember.count({
+        where: { organizationId: id },
+      });
       return {
         items: rows.map((row) => ({
           userId: row.userId,
@@ -315,16 +313,14 @@ export class OrganizationService {
   invitations(auth: AuthContext, id: string, page: number) {
     return this.tenant(auth, id, 'team:write', async (tx) => {
       const where = { organizationId: id };
-      const [rows, total] = await Promise.all([
-        tx.organizationInvitation.findMany({
-          where,
-          select: invitationSelect,
-          orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-          take: PAGE_SIZE,
-          skip: (page - 1) * PAGE_SIZE,
-        }),
-        tx.organizationInvitation.count({ where }),
-      ]);
+      const rows = await tx.organizationInvitation.findMany({
+        where,
+        select: invitationSelect,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        take: PAGE_SIZE,
+        skip: (page - 1) * PAGE_SIZE,
+      });
+      const total = await tx.organizationInvitation.count({ where });
       return { items: rows.map(invitationView), total, page, pageSize: PAGE_SIZE };
     });
   }
@@ -403,16 +399,14 @@ export class OrganizationService {
         status: 'PENDING' as const,
         organization: { archivedAt: null },
       };
-      const [rows, total] = await Promise.all([
-        tx.organizationInvitation.findMany({
-          where,
-          select: invitationSelect,
-          skip: (page - 1) * PAGE_SIZE,
-          take: PAGE_SIZE,
-          orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-        }),
-        tx.organizationInvitation.count({ where }),
-      ]);
+      const rows = await tx.organizationInvitation.findMany({
+        where,
+        select: invitationSelect,
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+      });
+      const total = await tx.organizationInvitation.count({ where });
       return { items: rows.map(invitationView), total, page, pageSize: PAGE_SIZE };
     });
   }
@@ -576,22 +570,20 @@ export class OrganizationService {
       const user = await this.actor(tx, auth);
       if (user.platformRole !== 'PLATFORM_ADMIN')
         throw new ForbiddenException('Access is not allowed');
-      const [rows, total] = await Promise.all([
-        tx.organization.findMany({
-          where: { archivedAt: null },
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            createdAt: true,
-            _count: { select: { members: true } },
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          skip: (page - 1) * PAGE_SIZE,
-          take: PAGE_SIZE,
-        }),
-        tx.organization.count({ where: { archivedAt: null } }),
-      ]);
+      const rows = await tx.organization.findMany({
+        where: { archivedAt: null },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          createdAt: true,
+          _count: { select: { members: true } },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+      });
+      const total = await tx.organization.count({ where: { archivedAt: null } });
       return {
         items: rows.map(({ _count, ...org }) => ({
           ...org,

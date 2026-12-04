@@ -1508,3 +1508,485 @@
     animation: c-enter 500ms var(--c-ease) both;
   }
 }
+
+/* VENTRO motion enhancement: bounded, layout-neutral marketing effects. */
+@keyframes ventro-photo-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.055) translateY(-1%);
+  }
+}
+@keyframes ventro-ticket-float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -9px;
+  }
+}
+@keyframes ventro-gallery-pan {
+  from {
+    transform: scale(1.07) translateY(-1.5%);
+  }
+  to {
+    transform: scale(1.07) translateY(1.5%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .marketing .c-hero-photo > img {
+    animation: ventro-photo-breathe 4.5s ease-in-out 1;
+  }
+  .c-floating-ticket,
+  .c-qr-sculpture {
+    animation: ventro-ticket-float 4s ease-in-out 1;
+  }
+  .c-qr-sculpture {
+    animation-duration: 4.8s;
+  }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .c-gallery-image img {
+      animation: ventro-gallery-pan linear both;
+      animation-timeline: view();
+      animation-range: entry 0% exit 100%;
+    }
+  }
+}
+
+/* ========================================
+   VENTRO — Advanced Ambient Motion
+   Motion Update 07
+======================================== */
+
+@keyframes ventro-ambient-glow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.75;
+  }
+
+  50% {
+    transform: translate3d(-35px, 25px, 0) scale(1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes ventro-story-glow {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+
+@media (min-width: 960px) and (prefers-reduced-motion: no-preference) {
+  .marketing .c-hero-light {
+    animation: ventro-ambient-glow 10s ease-in-out 3;
+    pointer-events: none;
+  }
+
+  .marketing .c-story-halo {
+    animation: ventro-story-glow 8s ease-in-out 3;
+    pointer-events: none;
+  }
+
+  .marketing :dir(rtl) .c-hero-light {
+    animation-direction: reverse;
+  }
+}
+
+/* Mobile performance */
+
+@media (max-width: 959px) {
+  .marketing .c-hero-light,
+  .marketing .c-story-halo {
+    animation: none;
+  }
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing .c-hero-light,
+  .marketing .c-story-halo {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* ========================================
+   VENTRO — Premium Button Interactions
+   Motion Update 08
+======================================== */
+
+@media (prefers-reduced-motion: no-preference) {
+  .marketing [data-slot='button'] {
+    position: relative;
+    transition:
+      translate 0.28s ease,
+      scale 0.18s ease,
+      box-shadow 0.3s ease,
+      background-color 0.3s ease,
+      border-color 0.3s ease,
+      filter 0.3s ease;
+  }
+
+  .marketing .c-hero-actions [data-slot='button'] {
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .marketing .c-hero-actions [data-slot='button']::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      110deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.22) 50%,
+      transparent 80%
+    );
+    transform: translateX(-120%);
+    transition: transform 0.65s ease;
+    pointer-events: none;
+  }
+
+  .marketing [data-slot='button'] svg {
+    transition: translate 0.28s ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .marketing [data-slot='button']:not(:disabled):not([aria-disabled='true']):hover {
+      translate: 0 -3px;
+    }
+
+    .marketing .c-hero-actions [data-slot='button']:not([aria-disabled='true']):hover {
+      box-shadow: 0 8px 24px rgba(155, 140, 255, 0.24);
+    }
+
+    .marketing .c-hero-actions [data-slot='button']:not([aria-disabled='true']):hover::before {
+      transform: translateX(120%);
+    }
+
+    .marketing .c-hero-actions [data-slot='button']:hover svg {
+      translate: 3px 0;
+    }
+
+    .marketing .c-hero-actions [data-slot='button']:dir(rtl):hover svg {
+      translate: -3px 0;
+    }
+  }
+
+  .marketing [data-slot='button']:not(:disabled):not([aria-disabled='true']):active {
+    scale: 0.97;
+    translate: 0 0;
+  }
+}
+
+/* Reduced Motion Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing [data-slot='button'],
+  .marketing [data-slot='button']::before,
+  .marketing [data-slot='button'] svg {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ========================================
+   VENTRO — Premium 3D Interactive Cards
+   Motion Update 09
+======================================== */
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .marketing :is(.m-feature-card, .m-pricing-card, .m-problem-card) {
+    position: relative;
+    isolation: isolate;
+    transform-style: preserve-3d;
+
+    transition:
+      transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.4s ease,
+      border-color 0.4s ease;
+  }
+
+  .marketing :is(.m-feature-card, .m-pricing-card, .m-problem-card):hover {
+    transform: perspective(1200px) translateY(-7px) rotateX(2deg) rotateY(-2deg);
+
+    box-shadow:
+      0 18px 40px rgba(16, 27, 53, 0.12),
+      0 0 24px rgba(155, 140, 255, 0.1);
+  }
+
+  .marketing :is(.m-feature-card, .m-pricing-card, .m-problem-card):dir(rtl):hover {
+    transform: perspective(1200px) translateY(-7px) rotateX(2deg) rotateY(2deg);
+  }
+
+  .marketing .m-feature-card .m-icon-tile {
+    transition:
+      transform 0.4s ease,
+      box-shadow 0.4s ease;
+  }
+
+  .marketing .m-feature-card:hover .m-icon-tile {
+    transform: translateY(-4px) scale(1.06);
+
+    box-shadow: 0 8px 20px rgba(155, 140, 255, 0.18);
+  }
+
+  .marketing .m-feature-card .m-text-link {
+    transition: translate 0.3s ease;
+  }
+
+  .marketing .m-feature-card:hover .m-text-link {
+    translate: 3px 0;
+  }
+
+  .marketing .m-feature-card:dir(rtl):hover .m-text-link {
+    translate: -3px 0;
+  }
+}
+
+/* Reduced Motion Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing :is(.m-feature-card, .m-pricing-card, .m-problem-card),
+  .marketing .m-icon-tile,
+  .marketing .m-text-link {
+    transition: none !important;
+    transform: none !important;
+    translate: none !important;
+  }
+}
+
+/* ========================================
+   VENTRO — Horizontal Scroll Parallax
+   Motion Update 10
+======================================== */
+
+@keyframes ventro-gallery-drift-right {
+  from {
+    transform: scale(1.12) translateX(-4%);
+  }
+
+  to {
+    transform: scale(1.12) translateX(4%);
+  }
+}
+
+@keyframes ventro-gallery-drift-left {
+  from {
+    transform: scale(1.12) translateX(4%);
+  }
+
+  to {
+    transform: scale(1.12) translateX(-4%);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
+    .marketing .c-gallery-card {
+      overflow: hidden;
+    }
+
+    .marketing .c-gallery-image img {
+      animation: ventro-gallery-drift-right linear both;
+
+      animation-timeline: view();
+      animation-range: entry 0% exit 100%;
+    }
+
+    .marketing .c-gallery-item-1 .c-gallery-image img,
+    .marketing .c-gallery-item-3 .c-gallery-image img {
+      animation-name: ventro-gallery-drift-left;
+    }
+
+    .marketing:dir(rtl) .c-gallery-image img {
+      animation-direction: reverse;
+    }
+  }
+}
+
+/* Mobile Performance */
+
+@media (max-width: 1099px) {
+  .marketing .c-gallery-image img {
+    animation: none;
+  }
+}
+
+/* Reduced Motion Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing .c-gallery-image img {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* ========================================
+   VENTRO — Premium Navbar Animation
+   Motion Update 11
+======================================== */
+
+@keyframes ventro-nav-enter {
+  from {
+    opacity: 0;
+    translate: 0 -10px;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .marketing .m-header-inner {
+    animation: ventro-nav-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .marketing .m-nav-link {
+    transition:
+      color 0.25s ease,
+      translate 0.3s ease;
+  }
+
+  .marketing .m-nav-link::after {
+    transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .marketing .m-brand {
+    transition:
+      scale 0.35s ease,
+      filter 0.35s ease;
+  }
+
+  .marketing .m-language {
+    transition:
+      color 0.25s ease,
+      scale 0.25s ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .marketing .m-nav-link:hover {
+      translate: 0 -2px;
+      color: var(--accent-foreground);
+    }
+
+    .marketing .m-brand:hover {
+      scale: 1.035;
+    }
+
+    .marketing .m-language:hover {
+      scale: 1.04;
+      color: var(--accent-foreground);
+    }
+
+    .marketing .m-header-cta:hover {
+      filter: brightness(1.06);
+    }
+  }
+
+  .marketing .m-menu-trigger svg {
+    transition: rotate 0.3s ease;
+  }
+
+  .marketing .m-menu-trigger[data-state='open'] svg {
+    rotate: 90deg;
+  }
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing .m-header-inner,
+  .marketing .m-nav-link,
+  .marketing .m-nav-link::after,
+  .marketing .m-brand,
+  .marketing .m-language,
+  .marketing .m-menu-trigger svg {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ========================================
+   VENTRO — Cinematic Page Transitions
+   Motion Update 12
+======================================== */
+
+@keyframes ventro-page-enter {
+  from {
+    opacity: 0.65;
+    translate: 0 8px;
+  }
+
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ventro-page-transition {
+    animation: ventro-page-enter 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* Mobile Optimization */
+
+@media (max-width: 767px) {
+  .ventro-page-transition {
+    animation-duration: 0.25s;
+  }
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .ventro-page-transition {
+    animation: none !important;
+    translate: none !important;
+    opacity: 1 !important;
+  }
+}
+
+/* ========================================
+   VENTRO — Motion Accessibility
+   Motion Update 13
+======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.marketing) {
+    scroll-behavior: auto !important;
+  }
+
+  .marketing .ventro-page-transition {
+    animation: none !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .marketing .m-feature-card,
+  .marketing .m-pricing-card,
+  .marketing .m-problem-card {
+    transform-style: flat;
+  }
+}
+/* VENTRO — Accessible product scene contrast */
+html.light .marketing .c-product-scene > .c-eyebrow {
+  color: #5143a8;
+}

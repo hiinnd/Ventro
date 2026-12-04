@@ -53,6 +53,14 @@ Object.assign(env, {
   WEB_ORIGINS: origin + ',http://localhost:3032,http://127.0.0.1:3000,http://localhost:3000',
   AUTH_APP_URL: origin,
   AUTH_RATE_NAMESPACE: 'phase2-' + randomUUID().slice(0, 8),
+  // Fixtures must never send through a real provider configured for development.
+  SMTP_HOST: '127.0.0.1',
+  SMTP_PORT: '1025',
+  SMTP_SECURE: 'false',
+  SMTP_REQUIRE_TLS: 'false',
+  SMTP_USER: '',
+  SMTP_PASSWORD: '',
+  SMTP_FROM: 'no-reply@ventro.test',
   ...(allProduction ? { SWAGGER_ENABLED: 'false' } : {}),
 });
 async function ready(url) {

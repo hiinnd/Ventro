@@ -6,14 +6,21 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import axe from 'axe-core';
 const prefix = 'auth-ui-' + randomUUID().replaceAll('-', '');
 const emails: string[] = [];
-const password = 'A unique browser passphrase 2026';
-const nextPassword = 'A changed browser passphrase 2026';
+const password = 'Ventro!2026';
+const nextPassword = 'Changed!26';
 const screenshots = resolve('../../.local/screenshots');
 mkdirSync(screenshots, { recursive: true });
 const apiRequire = createRequire(resolve('../api/package.json'));
 
 test.beforeAll(() => {
   apiRequire('dotenv').config({ path: resolve('../../.env'), quiet: true });
+  if (
+    !['127.0.0.1', 'localhost', '::1'].includes(process.env.SMTP_HOST ?? '127.0.0.1') ||
+    Number(process.env.SMTP_PORT ?? 1025) !== 1025
+  )
+    throw new Error(
+      'Authentication browser fixtures require local Mailpit; use the isolated integration harness',
+    );
   if (
     process.env.NODE_ENV === 'production' ||
     !['localhost', '127.0.0.1'].includes(new URL(process.env.DATABASE_URL!).hostname) ||

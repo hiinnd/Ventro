@@ -751,7 +751,7 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
       );
       const sender = this.config.get('SMTP_FROM', { infer: true });
       const info = await this.transport.sendMail({
-        from: sender,
+        from: { name: 'VENTRO', address: sender },
         replyTo:
           payload.event?.supportEmail ||
           this.config.get('SUPPORT_EMAIL', { infer: true }) ||

@@ -11,6 +11,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import { config } from 'dotenv';
 import request from 'supertest';
+import sharp from 'sharp';
 import { authSessionSchema } from '@ventro/types';
 
 const requireCompiled = createRequire(import.meta.url);
@@ -46,7 +47,7 @@ const { RegistrationsService } = requireCompiled(
 ) as typeof import('../dist/registrations/registrations.service.js');
 const run = randomUUID().replaceAll('-', '');
 const databaseName = 'ventro_auth_it_' + run;
-const password = 'A unique test passphrase ' + run.slice(0, 8);
+const password = 'Ventro!2026';
 const origin = 'http://127.0.0.1:3000';
 let app: INestApplication;
 let db: InstanceType<typeof PrismaService>;
@@ -185,7 +186,7 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
     const duplicate = await post('register', {
       name: 'Different Name',
       email,
-      password: 'A different long password',
+      password: 'Different!2',
       locale: 'en',
     }).expect(202);
     expect(duplicate.body).toEqual(first.body);
@@ -210,6 +211,61 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
       (await db.emailOutbox.findFirstOrThrow({ where: { userId: user.id, status: 'SENT' } }))
         .encryptedPayload,
     ).toBe('');
+  });
+  it.each(['en', 'ar'] as const)(
+    'delivers branded account verification and password reset MIME with an inline PNG logo: %s',
+    async (locale) => {
+      const email = nextEmail();
+      await post('register', { name: 'Email presentation check', email, password, locale }).expect(
+        202,
+      );
+      await post('forgot-password', { email }).expect(202);
+      for (const subject of locale === 'ar'
+        ? ['تأكيد بريدك في VENTRO', 'إعادة تعيين كلمة مرور VENTRO']
+        : ['Verify your VENTRO email', 'Reset your VENTRO password']) {
+        const message = await waitFor(async () => {
+          const search = await fetch(
+            'http://127.0.0.1:8025/api/v1/search?query=' + encodeURIComponent('to:' + email),
+          );
+          const results = (await search.json()) as {
+            messages?: Array<{ ID: string; Subject: string }>;
+          };
+          const found = results.messages?.find((item) => item.Subject === subject);
+          if (!found) return undefined;
+          return (await (
+            await fetch('http://127.0.0.1:8025/api/v1/message/' + found.ID)
+          ).json()) as {
+            ID: string;
+            HTML: string;
+            Text: string;
+            From: { Name: string; Address: string };
+            Inline?: Array<{ ContentID: string; PartID: string }>;
+          };
+        });
+        expect(message.From).toMatchObject({ Name: 'VENTRO', Address: 'no-reply@ventro.test' });
+        expect(message.HTML).toContain('dir="' + (locale === 'ar' ? 'rtl' : 'ltr') + '"');
+        expect(message.HTML).toContain('cid:ventro-logo');
+        expect(message.Text).toContain(locale === 'ar' ? 'يُستخدم مرة واحدة' : 'One use only');
+        expect(message.Text).toMatch(/#token=[a-f0-9]{64}/);
+        expect(message.HTML).not.toContain('data:image');
+        const logo = message.Inline?.find((item) => item.ContentID === 'ventro-logo');
+        expect(logo).toBeDefined();
+        const response = await fetch(
+          'http://127.0.0.1:8025/api/v1/message/' + message.ID + '/part/' + logo!.PartID,
+        );
+        expect(response.status).toBe(200);
+        const metadata = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+        expect(metadata).toMatchObject({ format: 'png', width: 630, height: 130 });
+      }
+    },
+  );
+  it('keeps existing long passwords usable at the real login endpoint', async () => {
+    const email = await register();
+    const legacy = 'Existing long passphrase 2026';
+    const passwordHash = await app.get(PasswordService).hash(legacy);
+    await db.user.update({ where: { email }, data: { passwordHash } });
+    const session = await login(email, legacy);
+    expect(session.session.user.email).toBe(email);
   });
   it('persists opaque HTTP-only sessions across API restarts and scopes profile changes to their owner', async () => {
     const email = await register();
@@ -363,7 +419,7 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
     expect(reset.tokenHash).not.toBe(token);
     expect(reset.expiresAt.getTime() - reset.createdAt.getTime()).toBeLessThanOrEqual(1801000);
     expect(reset.expiresAt.getTime() - reset.createdAt.getTime()).toBeGreaterThan(1799000);
-    const nextPassword = 'Changed test passphrase ' + run;
+    const nextPassword = 'Changed!26';
     const responses = await Promise.all([
       post('reset-password', { token, password: nextPassword }),
       post('reset-password', { token, password: nextPassword }),
@@ -399,9 +455,7 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
       where: { tokenHash: tokenHash(reset) },
       data: { expiresAt: new Date(Date.now() - 1000) },
     });
-    await post('reset-password', { token: reset, password: 'Another unique password 2026' }).expect(
-      400,
-    );
+    await post('reset-password', { token: reset, password: 'Another!26' }).expect(400);
     const idle = await login(email);
     await db.session.update({
       where: { tokenHash: tokenHash(idle.token) },

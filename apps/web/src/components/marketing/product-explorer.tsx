@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import type { Locale } from '@ventro/types';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@ventro/ui/selection';
 import { text } from '../../lib/marketing/site';
@@ -8,6 +9,7 @@ import { journey, ProductScene } from './product-scene';
 
 export function ProductExplorer({ locale }: { locale: Locale }) {
   const [selected, setSelected] = useState('7');
+  const reducedMotion = useReducedMotion();
   const t = (en: string, ar: string) => text(locale, en, ar);
   const items = [
     [t('Organizer dashboard', 'لوحة المنظّم'), 7],
@@ -45,7 +47,18 @@ export function ProductExplorer({ locale }: { locale: Locale }) {
           </TabsList>
           {items.map(([label, index]) => (
             <TabsContent value={String(index)} key={index} aria-label={label}>
-              <ProductScene step={index} locale={locale} />
+              <motion.div
+                key={`${index}-${selected === String(index)}`}
+                initial={
+                  reducedMotion || selected !== String(index)
+                    ? false
+                    : { opacity: 0.75, y: 8, scale: 0.99 }
+                }
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: reducedMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <ProductScene step={index} locale={locale} />
+              </motion.div>
             </TabsContent>
           ))}
         </Tabs>

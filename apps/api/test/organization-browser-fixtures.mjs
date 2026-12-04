@@ -10,6 +10,10 @@ function local(prefix) {
   if (!/^org-ui-[a-f0-9]{32}$/.test(prefix)) throw new Error('Invalid fixture ownership');
   fromApi('dotenv').config({ path: resolve('../../.env'), quiet: true });
   const env = validateEnvironment(process.env);
+  if (!['127.0.0.1', 'localhost', '::1'].includes(env.SMTP_HOST) || env.SMTP_PORT !== 1025)
+    throw new Error(
+      'Browser email fixtures require local Mailpit; use the isolated integration harness',
+    );
   if (
     env.NODE_ENV === 'production' ||
     !['localhost', '127.0.0.1'].includes(new URL(env.DATABASE_URL).hostname)

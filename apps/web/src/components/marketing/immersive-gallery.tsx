@@ -1,8 +1,26 @@
-import Image from 'next/image';
+import { getImageProps } from 'next/image';
 import Link from 'next/link';
 import type { Locale } from '@ventro/types';
 import { text } from '../../lib/marketing/site';
 import { Reveal } from './reveal';
+import { GalleryImageFrame } from './gallery-image-frame';
+
+function GalleryImage({ image, alt, index }: { image: string; alt: string; index: number }) {
+  // Calculate optimized sources on the server: the below-fold reuse must not
+  // overwrite the hero's eager entry in the client-side LCP tracker.
+  const { props } = getImageProps({
+    src: '/media/' + image,
+    alt,
+    fill: true,
+    sizes: index < 2 ? '(max-width: 760px) 92vw, 48vw' : '(max-width: 760px) 92vw, 31vw',
+    quality: 75,
+  });
+  return (
+    <GalleryImageFrame>
+      <img {...props} data-nimg="fill" style={{ ...props.style, color: 'inherit' }} />
+    </GalleryImageFrame>
+  );
+}
 
 export function ImmersiveGallery({ locale }: { locale: Locale }) {
   const t = (en: string, ar: string) => text(locale, en, ar);
@@ -72,18 +90,7 @@ export function ImmersiveGallery({ locale }: { locale: Locale }) {
               delay={index * 0.035}
             >
               <Link href={'/' + locale + '/events'} className="c-gallery-card ui-focus">
-                <div className="c-gallery-image">
-                  <Image
-                    src={'/media/' + image}
-                    alt={t(en!, ar!)}
-                    fill
-                    sizes={
-                      index < 2 ? '(max-width: 760px) 92vw, 48vw' : '(max-width: 760px) 92vw, 31vw'
-                    }
-                    quality={75}
-                  />
-                  <span className="c-gallery-overlay" />
-                </div>
+                <GalleryImage image={image!} alt={t(en!, ar!)} index={index} />
                 <div className="c-gallery-card-copy">
                   <span>{t(description!, arabicDescription!)}</span>
                   <h3>{t(en!, ar!)}</h3>

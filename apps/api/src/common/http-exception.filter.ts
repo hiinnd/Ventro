@@ -43,14 +43,26 @@ export class HttpExceptionFilter implements ExceptionFilter {
       }
     }
     if (status === HttpStatus.NOT_FOUND) message = 'Resource not found';
-    if (status >= 500)
+    if (status >= 500) {
+      const errorCode =
+        exception &&
+        typeof exception === 'object' &&
+        'code' in exception &&
+        typeof exception.code === 'string' &&
+        /^[A-Z0-9_]{1,40}$/.test(exception.code)
+          ? exception.code
+          : undefined;
+
       this.logger.error(
         {
           errorType: exception instanceof Error ? exception.name : 'unknown',
+          errorCode,
+          statusCode: status,
           requestId: request.id,
         },
         'Request failed',
       );
+    }
     const payload: ApiErrorResponse = {
       statusCode: status,
       error: STATUS_CODES[status] ?? 'Error',

@@ -44,26 +44,24 @@ export class NotificationsService {
           })
         : null;
       if (query.cursor && !cursor) throw new NotFoundException('Notification unavailable');
-      const [rows, unreadCount] = await Promise.all([
-        tx.notification.findMany({
-          where: {
-            ...where,
-            ...(query.filter === 'UNREAD' ? { readAt: null } : {}),
-            ...(cursor
-              ? {
-                  OR: [
-                    { createdAt: { lt: cursor.createdAt } },
-                    { createdAt: cursor.createdAt, id: { lt: cursor.id } },
-                  ],
-                }
-              : {}),
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          take: query.limit + 1,
-          select,
-        }),
-        tx.notification.count({ where: { ...where, readAt: null } }),
-      ]);
+      const rows = await tx.notification.findMany({
+        where: {
+          ...where,
+          ...(query.filter === 'UNREAD' ? { readAt: null } : {}),
+          ...(cursor
+            ? {
+                OR: [
+                  { createdAt: { lt: cursor.createdAt } },
+                  { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+                ],
+              }
+            : {}),
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: query.limit + 1,
+        select,
+      });
+      const unreadCount = await tx.notification.count({ where: { ...where, readAt: null } });
       return {
         items: rows.slice(0, query.limit).map((row) => ({
           ...row,

@@ -153,16 +153,14 @@ export class EventsService {
   ) {
     return this.organizations.withTenant(auth, organizationId, permission, async (tx) => {
       const where = { organizationId };
-      const [rows, total] = await Promise.all([
-        tx.event.findMany({
-          where,
-          include,
-          orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-          skip: (page - 1) * 25,
-          take: 25,
-        }),
-        tx.event.count({ where }),
-      ]);
+      const rows = await tx.event.findMany({
+        where,
+        include,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * 25,
+        take: 25,
+      });
+      const total = await tx.event.count({ where });
       return { items: rows.map(view), total, page, pageSize: 25 };
     });
   }

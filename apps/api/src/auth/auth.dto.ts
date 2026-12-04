@@ -2,6 +2,7 @@ import { Transform } from 'class-transformer';
 import { IsEmail, IsIn, IsOptional, IsString, Length, Matches } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { normalizeEmail } from './crypto';
+import { newPasswordPattern } from '@ventro/types';
 
 export class EmailDto {
   @ApiProperty({ example: 'organizer@example.com' })
@@ -25,9 +26,10 @@ export class RegisterDto extends EmailDto {
   @Length(2, 100)
   @Matches(/^[^\p{Cc}]+$/u)
   name!: string;
-  @ApiProperty({ format: 'password', minLength: 12, maxLength: 128 })
+  @ApiProperty({ format: 'password', minLength: 8, maxLength: 12 })
   @IsString()
-  @Length(12, 128)
+  @Length(8, 12)
+  @Matches(newPasswordPattern)
   password!: string;
   @ApiPropertyOptional({ enum: ['en', 'ar'], default: 'en' })
   @IsOptional()
@@ -41,9 +43,10 @@ export class TokenDto {
   token!: string;
 }
 export class ResetPasswordDto extends TokenDto {
-  @ApiProperty({ format: 'password', minLength: 12, maxLength: 128 })
+  @ApiProperty({ format: 'password', minLength: 8, maxLength: 12 })
   @IsString()
-  @Length(12, 128)
+  @Length(8, 12)
+  @Matches(newPasswordPattern)
   password!: string;
 }
 export class UpdateProfileDto {

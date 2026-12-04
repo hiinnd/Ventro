@@ -1,4 +1,5 @@
 import { z } from 'zod';
+export * from './password';
 export * from './engagement';
 export * from './certificates';
 export * from './notifications';

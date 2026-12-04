@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useMotionValueEvent, useReducedMotion, useScroll } from 'motion/react';
+import { motion, useMotionValueEvent, useReducedMotion, useScroll } from 'motion/react';
 import type { Locale } from '@ventro/types';
 import { text } from '../../lib/marketing/site';
 import { journey, ProductScene } from './product-scene';
@@ -10,6 +10,7 @@ export function EventStory({ locale }: { locale: Locale }) {
   const t = (en: string, ar: string) => text(locale, en, ar);
   const target = useRef<HTMLElement>(null);
   const [active, setActive] = useState(0);
+  const stepCount = journey.length;
   const [pinned, setPinned] = useState(false);
   const reduced = useReducedMotion();
   useEffect(() => {
@@ -23,16 +24,17 @@ export function EventStory({ locale }: { locale: Locale }) {
   }, []);
   const { scrollYProgress } = useScroll({ target, offset: ['start start', 'end end'] });
   useMotionValueEvent(scrollYProgress, 'change', (progress) => {
-    if (pinned && !reduced) setActive(Math.min(6, Math.max(0, Math.floor(progress * 7))));
+    if (pinned && !reduced)
+      setActive(Math.min(stepCount - 1, Math.max(0, Math.floor(progress * stepCount))));
   });
   function select(index: number) {
     setActive(index);
     if (pinned && target.current) {
       const bounds = target.current.getBoundingClientRect();
-      const travel = bounds.height - innerHeight;
+      const travel = Math.max(0, bounds.height - innerHeight);
       window.scrollTo({
-        top: window.scrollY + bounds.top + (index / 7 + 0.035) * travel,
-        behavior: 'smooth',
+        top: window.scrollY + bounds.top + ((index + 0.5) / stepCount) * travel,
+        behavior: reduced ? 'auto' : 'smooth',
       });
     }
   }
@@ -90,14 +92,21 @@ export function EventStory({ locale }: { locale: Locale }) {
               <span>{journey[active]![locale === 'ar' ? 3 : 2]}</span>
               <span key={active} className="c-story-counter" aria-label={t('Step', 'خطوة')}>
                 {new Intl.NumberFormat(locale).format(active + 1)} /{' '}
-                {new Intl.NumberFormat(locale).format(7)}
+                {new Intl.NumberFormat(locale).format(stepCount)}
               </span>
             </div>
             <div id="journey-scene" className="c-story-scene" data-step={active}>
-              <ProductScene step={active} locale={locale} />
+              <motion.div
+                key={active}
+                initial={reduced ? false : { opacity: 0.55, y: 12, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: reduced ? 0 : 0.42, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <ProductScene step={active} locale={locale} />
+              </motion.div>
             </div>
             <div className="c-story-progress" aria-hidden="true">
-              <span style={{ transform: `scaleX(${(active + 1) / 7})` }} />
+              <span style={{ transform: `scaleX(${(active + 1) / stepCount})` }} />
             </div>
             <p className="c-story-hint">
               {pinned

@@ -38,32 +38,30 @@ export class DashboardService {
         role: { in: ['OWNER', 'EVENT_MANAGER', 'CHECK_IN_STAFF'] },
         organization: { archivedAt: null },
       };
-      const [rows, total] = await Promise.all([
-        tx.organizationMember.findMany({
-          where,
-          orderBy: [{ createdAt: 'asc' }, { organizationId: 'asc' }],
-          skip: (page - 1) * PAGE_SIZE,
-          take: PAGE_SIZE,
-          select: {
-            role: true,
-            organization: {
-              select: {
-                id: true,
-                name: true,
-                slug: true,
-                description: true,
-                website: true,
-                contactEmail: true,
-                timezone: true,
-                locale: true,
-                createdAt: true,
-                logo: { select: { digest: true } },
-              },
+      const rows = await tx.organizationMember.findMany({
+        where,
+        orderBy: [{ createdAt: 'asc' }, { organizationId: 'asc' }],
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+        select: {
+          role: true,
+          organization: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              description: true,
+              website: true,
+              contactEmail: true,
+              timezone: true,
+              locale: true,
+              createdAt: true,
+              logo: { select: { digest: true } },
             },
           },
-        }),
-        tx.organizationMember.count({ where }),
-      ]);
+        },
+      });
+      const total = await tx.organizationMember.count({ where });
       return {
         items: rows.map(({ role, organization: { logo, ...org } }) => ({
           ...org,
@@ -85,21 +83,24 @@ export class DashboardService {
           (Number(query.range) - 1) * 86400000,
       );
       const where = { organizationId: id };
-      const [members, activeMembers, activeOwners, pendingInvitations, groups, days] =
-        await Promise.all([
-          tx.organizationMember.count({ where }),
-          tx.organizationMember.count({ where: { ...where, user: { status: 'ACTIVE' } } }),
-          tx.organizationMember.count({
-            where: { ...where, role: 'OWNER', user: { status: 'ACTIVE' } },
-          }),
-          tx.organizationInvitation.count({
-            where: { ...where, status: 'PENDING', expiresAt: { gt: now } },
-          }),
-          tx.organizationMember.groupBy({ by: ['role'], where, _count: { _all: true } }),
-          tx.$queryRaw<Array<{ date: string; count: number }>>(
-            Prisma.sql`SELECT to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date, count(*)::int AS count FROM "AuditLog" WHERE "organizationId" = ${id}::uuid AND "action" IN (${Prisma.join(changeActions)}) AND "createdAt" >= ${start} AND "createdAt" <= ${now} GROUP BY 1 ORDER BY 1`,
-          ),
-        ]);
+      const members = await tx.organizationMember.count({ where });
+      const activeMembers = await tx.organizationMember.count({
+        where: { ...where, user: { status: 'ACTIVE' } },
+      });
+      const activeOwners = await tx.organizationMember.count({
+        where: { ...where, role: 'OWNER', user: { status: 'ACTIVE' } },
+      });
+      const pendingInvitations = await tx.organizationInvitation.count({
+        where: { ...where, status: 'PENDING', expiresAt: { gt: now } },
+      });
+      const groups = await tx.organizationMember.groupBy({
+        by: ['role'],
+        where,
+        _count: { _all: true },
+      });
+      const days = await tx.$queryRaw<Array<{ date: string; count: number }>>(
+        Prisma.sql`SELECT to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date, count(*)::int AS count FROM "AuditLog" WHERE "organizationId" = ${id}::uuid AND "action" IN (${Prisma.join(changeActions)}) AND "createdAt" >= ${start} AND "createdAt" <= ${now} GROUP BY 1 ORDER BY 1`,
+      );
       return {
         organizationId: id,
         generatedAt: now.toISOString(),
@@ -121,16 +122,14 @@ export class DashboardService {
       const actions =
         query.action === 'ALL' ? changeActions : [...dashboardActivityGroups[query.action]];
       const where: Prisma.AuditLogWhereInput = { organizationId: id, action: { in: actions } };
-      const [rows, total] = await Promise.all([
-        tx.auditLog.findMany({
-          where,
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          take: PAGE_SIZE,
-          skip: (query.page - 1) * PAGE_SIZE,
-          select: { id: true, action: true, createdAt: true, actor: { select: { name: true } } },
-        }),
-        tx.auditLog.count({ where }),
-      ]);
+      const rows = await tx.auditLog.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: PAGE_SIZE,
+        skip: (query.page - 1) * PAGE_SIZE,
+        select: { id: true, action: true, createdAt: true, actor: { select: { name: true } } },
+      });
+      const total = await tx.auditLog.count({ where });
       return {
         items: rows.map(({ actor, createdAt, ...row }) => ({
           ...row,
@@ -155,21 +154,19 @@ export class DashboardService {
           ],
         },
       };
-      const [rows, total] = await Promise.all([
-        tx.organizationMember.findMany({
-          where,
-          take: PAGE_SIZE,
-          skip: (query.page - 1) * PAGE_SIZE,
-          orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
-          select: {
-            userId: true,
-            role: true,
-            createdAt: true,
-            user: { select: { name: true, email: true } },
-          },
-        }),
-        tx.organizationMember.count({ where }),
-      ]);
+      const rows = await tx.organizationMember.findMany({
+        where,
+        take: PAGE_SIZE,
+        skip: (query.page - 1) * PAGE_SIZE,
+        orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }],
+        select: {
+          userId: true,
+          role: true,
+          createdAt: true,
+          user: { select: { name: true, email: true } },
+        },
+      });
+      const total = await tx.organizationMember.count({ where });
       return {
         items: rows.map(({ user, createdAt, ...member }) => ({
           ...member,
@@ -187,23 +184,21 @@ export class DashboardService {
       const items: DashboardNotices['items'] = [];
       if (role === 'OWNER') {
         const now = new Date();
-        const [org, pending, expired] = await Promise.all([
-          tx.organization.findUniqueOrThrow({
-            where: { id },
-            select: {
-              description: true,
-              contactEmail: true,
-              website: true,
-              logo: { select: { digest: true } },
-            },
-          }),
-          tx.organizationInvitation.count({
-            where: { organizationId: id, status: 'PENDING', expiresAt: { gt: now } },
-          }),
-          tx.organizationInvitation.count({
-            where: { organizationId: id, status: 'PENDING', expiresAt: { lte: now } },
-          }),
-        ]);
+        const org = await tx.organization.findUniqueOrThrow({
+          where: { id },
+          select: {
+            description: true,
+            contactEmail: true,
+            website: true,
+            logo: { select: { digest: true } },
+          },
+        });
+        const pending = await tx.organizationInvitation.count({
+          where: { organizationId: id, status: 'PENDING', expiresAt: { gt: now } },
+        });
+        const expired = await tx.organizationInvitation.count({
+          where: { organizationId: id, status: 'PENDING', expiresAt: { lte: now } },
+        });
         const missing = [!org.description, !org.contactEmail, !org.website, !org.logo].filter(
           Boolean,
         ).length;

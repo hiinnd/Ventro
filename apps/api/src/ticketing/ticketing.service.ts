@@ -286,16 +286,14 @@ export class TicketingService {
         select: { id: true },
       });
       if (!event) throw new NotFoundException('Event not found');
-      const [registered, checkedIn, recent] = await Promise.all([
-        tx.registration.count({ where: { eventId, status: 'CONFIRMED' } }),
-        tx.checkIn.count({ where: { eventId } }),
-        tx.checkIn.findMany({
-          where: { eventId },
-          include: { ticket: { include: { registration: true } } },
-          orderBy: { createdAt: 'desc' },
-          take: 20,
-        }),
-      ]);
+      const registered = await tx.registration.count({ where: { eventId, status: 'CONFIRMED' } });
+      const checkedIn = await tx.checkIn.count({ where: { eventId } });
+      const recent = await tx.checkIn.findMany({
+        where: { eventId },
+        include: { ticket: { include: { registration: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      });
       return {
         registered,
         checkedIn,

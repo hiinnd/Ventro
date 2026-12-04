@@ -1,9 +1,15 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
-import { authSessionSchema, authUserSchema, type AuthSession, type Locale } from '@ventro/types';
+import {
+  authSessionSchema,
+  authUserSchema,
+  isValidNewPassword,
+  type AuthSession,
+  type Locale,
+} from '@ventro/types';
 import {
   BrandLogo,
   Button,
@@ -26,6 +32,52 @@ class AuthError extends Error {
   constructor(readonly status: number) {
     super('Authentication request failed');
   }
+}
+function PasswordInput({
+  locale,
+  confirmation = false,
+  className = '',
+  ...props
+}: ComponentProps<typeof Input> & {
+  locale: Locale;
+  confirmation?: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  const label = text(
+    locale,
+    confirmation
+      ? visible
+        ? 'Hide password confirmation'
+        : 'Show password confirmation'
+      : visible
+        ? 'Hide password'
+        : 'Show password',
+    confirmation
+      ? visible
+        ? 'إخفاء تأكيد كلمة المرور'
+        : 'إظهار تأكيد كلمة المرور'
+      : visible
+        ? 'إخفاء كلمة المرور'
+        : 'إظهار كلمة المرور',
+  );
+  return (
+    <div className="relative">
+      <Input {...props} type={visible ? 'text' : 'password'} className={'pe-12 ' + className} />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="absolute end-0 top-0"
+        aria-label={label}
+        aria-pressed={visible}
+        aria-controls={props.id}
+        disabled={props.disabled}
+        onClick={() => setVisible((value) => !value)}
+      >
+        <Icon name={visible ? 'eye-off' : 'eye'} />
+      </Button>
+    </div>
+  );
 }
 async function requestAuth(action: string, body: unknown, method = 'POST'): Promise<unknown> {
   const response = await fetch('/api/auth/' + action, {
@@ -100,6 +152,8 @@ export function AuthForm({
   const needsPassword = ['register', 'login', 'reset-password'].includes(view);
   const needsConfirmation = view === 'register' || view === 'reset-password';
   const needsToken = view === 'reset-password' || view === 'verify-email';
+  const invalidPassword =
+    needsPassword && (view === 'login' ? !password.length : !isValidNewPassword(password));
   const nameError =
     attempted && needsName && name.trim().length < 2
       ? t('Enter at least two characters.', 'أدخل حرفين على الأقل.')
@@ -109,12 +163,12 @@ export function AuthForm({
       ? t('Enter a valid email address.', 'أدخل بريدًا إلكترونيًا صالحًا.')
       : undefined;
   const passwordError =
-    attempted && needsPassword && password.length < (view === 'login' ? 1 : 12)
+    attempted && invalidPassword
       ? view === 'login'
         ? t('Enter your password.', 'أدخل كلمة المرور.')
         : t(
-            'Use at least 12 characters for a new password.',
-            'استخدم ١٢ حرفًا على الأقل لكلمة المرور الجديدة.',
+            'Use 8–12 characters with a letter, a number and a special character, without spaces.',
+            'استخدم من ٨ إلى ١٢ خانة تشمل حرفًا ورقمًا ورمزًا خاصًا، دون مسافات.',
           )
       : undefined;
   const confirmationError =
@@ -348,7 +402,7 @@ export function AuthForm({
                   ? 'name'
                   : needsEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
                     ? 'email'
-                    : needsPassword && password.length < (view === 'login' ? 1 : 12)
+                    : invalidPassword
                       ? 'password'
                       : needsConfirmation && password !== confirm
                         ? 'confirm'
@@ -363,14 +417,9 @@ export function AuthForm({
                   authSessionSchema.parse(
                     await requestAuth('login', { email: email.trim(), password }),
                   );
-                  setPassword('');
-                  // A full navigation makes the browser attach the freshly set
-                  // HTTP-only session cookie before a protected server route is
-                  // evaluated. Client-side RSC navigation can otherwise race
-                  // the Set-Cookie response and immediately bounce to login.
-                  // Confirming the session through the same origin also waits
-                  // for the browser to commit the Set-Cookie response.
                   authSessionSchema.parse(await requestAuth('session', {}, 'GET'));
+                  setAttempted(false);
+                  setPassword('');
                   window.location.assign(
                     safeLoginDestination(new URLSearchParams(location.search).get('next'), locale),
                   );
@@ -470,16 +519,16 @@ export function AuthForm({
                 description={
                   view !== 'login'
                     ? t(
-                        '12–128 characters. Use a unique passphrase; spaces and Arabic are supported.',
-                        'من ١٢ إلى ١٢٨ حرفًا. اختر عبارة مرور فريدة؛ يمكن استخدام المسافات والعربية.',
+                        '8–12 characters: a letter, a number and a special character. No spaces.',
+                        'من ٨ إلى ١٢ خانة: حرف ورقم ورمز خاص، دون مسافات.',
                       )
                     : undefined
                 }
                 required
               >
-                <Input
+                <PasswordInput
                   name="password"
-                  type="password"
+                  locale={locale}
                   autoComplete={view === 'login' ? 'current-password' : 'new-password'}
                   value={password}
                   maxLength={128}
@@ -494,9 +543,10 @@ export function AuthForm({
                 error={confirmationError}
                 required
               >
-                <Input
+                <PasswordInput
                   name="confirm"
-                  type="password"
+                  locale={locale}
+                  confirmation
                   autoComplete="new-password"
                   value={confirm}
                   maxLength={128}
@@ -568,6 +618,11 @@ export function AuthForm({
                 {t('Sign in', 'سجّل الدخول')}
               </Link>
             </p>
+          )}
+          {(view === 'login' || view === 'register') && (
+            <Button asChild variant="outline" className="mt-4 w-full">
+              <Link href={'/' + locale}>{t('Back to home', 'العودة للرئيسية')}</Link>
+            </Button>
           )}
           {['forgot-password', 'reset-password', 'verify-email'].includes(view) && (
             <p className="auth-bottom-link">

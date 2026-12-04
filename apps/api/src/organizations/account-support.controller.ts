@@ -95,15 +95,13 @@ export class AccountSupportController {
     const auth = authenticated(req);
     return this.orgs.withVerifiedActor(auth, async (tx) => {
       const where = { userId: auth.user.id };
-      const [items, total] = await Promise.all([
-        tx.supportRequest.findMany({
-          where,
-          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-          take: 25,
-          skip: (q.page - 1) * 25,
-        }),
-        tx.supportRequest.count({ where }),
-      ]);
+      const items = await tx.supportRequest.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        take: 25,
+        skip: (q.page - 1) * 25,
+      });
+      const total = await tx.supportRequest.count({ where });
       return { items, total, page: q.page, pageSize: 25 };
     });
   }
