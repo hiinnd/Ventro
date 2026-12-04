@@ -107,6 +107,8 @@ async function person(verified = true) {
 async function organization(timezone = 'Asia/Amman', actor = owner) {
   return db.organization.create({
     data: {
+      approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
       name: 'Phase8 workspace ' + ++sequence,
       slug: 'phase8-' + randomUUID(),
       timezone,
@@ -127,6 +129,8 @@ async function organization(timezone = 'Asia/Amman', actor = owner) {
 async function event(org: string, capacity: number | null = null, upcoming = false) {
   return db.event.create({
     data: {
+      approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
       organizationId: org,
       title: 'Phase8 event ' + ++sequence,
       description: 'A real persisted event used only by isolated integration tests.',

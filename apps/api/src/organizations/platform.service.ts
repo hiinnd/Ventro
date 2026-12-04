@@ -11,6 +11,7 @@ import { AuditService, type AuditContext } from '../auth/audit.service';
 import type { Prisma } from '../generated/prisma/client';
 import { BillingService } from '../billing/billing.service';
 import { effectivePlan } from '../billing/billing.policy';
+import { approvalSelect, approvedPublicationWhere } from './approval.policy';
 import type {
   AccountStatusDto,
   ModerationDto,
@@ -60,7 +61,7 @@ export class PlatformService {
       const activeUsers = await tx.user.count({ where: { status: 'ACTIVE' } });
       const organizations = await tx.organization.count({ where: { archivedAt: null } });
       const publishedEvents = await tx.event.count({
-        where: { status: 'PUBLISHED', organization: { archivedAt: null } },
+        where: approvedPublicationWhere,
       });
       const registrations = await tx.registration.count({ where: { status: 'CONFIRMED' } });
       const checkIns = await tx.checkIn.count();
@@ -92,6 +93,15 @@ export class PlatformService {
       return this.billing.overview(tx, id, page);
     });
   }
+  eventCover(auth: AuthContext, id: string) {
+    return this.admin(auth, false, async (tx) => {
+      const media = await tx.eventMedia.findUnique({
+        where: { eventId_kind: { eventId: id, kind: 'COVER' } },
+      });
+      if (!media) throw new NotFoundException('Cover unavailable');
+      return Buffer.from(media.data);
+    });
+  }
   list(auth: AuthContext, resource: string, q: PlatformQuery, context: AuditContext) {
     return this.admin(auth, false, async (tx) => {
       const search = q.q ? { contains: q.q, mode: 'insensitive' as const } : undefined;
@@ -107,10 +117,15 @@ export class PlatformService {
           ? { OR: [{ name: search }, { slug: search }] }
           : {};
         const rows = await tx.organization.findMany({
-          where,
+          where: { ...where, approvalStatus: q.approval },
           orderBy,
           ...paging(q),
           select: {
+            ...approvalSelect,
+            description: true,
+            website: true,
+            contactEmail: true,
+            members: { where: { role: 'OWNER' }, select: { user: { select: userSelect } } },
             id: true,
             name: true,
             slug: true,
@@ -120,7 +135,9 @@ export class PlatformService {
             _count: { select: { members: true, events: true } },
           },
         });
-        const count = await tx.organization.count({ where });
+        const count = await tx.organization.count({
+          where: { ...where, approvalStatus: q.approval },
+        });
         items = rows.map((row) => ({ ...row, effectivePlan: effectivePlan(row.subscription) }));
         total = count;
       } else if (resource === 'events') {
@@ -128,10 +145,29 @@ export class PlatformService {
           ? { OR: [{ title: search }, { slug: search }] }
           : {};
         items = await tx.event.findMany({
-          where,
+          where: { ...where, approvalStatus: q.approval },
           orderBy,
           ...paging(q),
           select: {
+            ...approvalSelect,
+            description: true,
+            startsAt: true,
+            endsAt: true,
+            timezone: true,
+            locationType: true,
+            venue: true,
+            onlineUrl: true,
+            capacity: true,
+            visibility: true,
+            organization: {
+              select: { name: true, approvalStatus: true, contactEmail: true, website: true },
+            },
+            speakers: { select: { name: true, title: true } },
+            media: { where: { kind: 'COVER' }, select: { digest: true } },
+            sessions: { select: { title: true, description: true, startsAt: true, endsAt: true } },
+            registrationForm: {
+              select: { fields: { select: { label: true, type: true, required: true } } },
+            },
             id: true,
             title: true,
             slug: true,
@@ -142,7 +178,7 @@ export class PlatformService {
             createdAt: true,
           },
         });
-        total = await tx.event.count({ where });
+        total = await tx.event.count({ where: { ...where, approvalStatus: q.approval } });
       } else if (resource === 'reports') {
         const where: Prisma.ContentReportWhereInput = {
           state: q.state,

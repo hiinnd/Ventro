@@ -1,4 +1,6 @@
 'use client';
+import { approvalLabel } from '../../lib/organizations/approval-label';
+import Image from 'next/image';
 import { useState } from 'react';
 import { z } from 'zod';
 import {
@@ -8,6 +10,7 @@ import {
   subscriptionSchema,
   type Locale,
   type PlatformResource,
+  approvalStatusSchema,
 } from '@ventro/types';
 import {
   Badge,
@@ -36,6 +39,28 @@ import {
 } from './foundation-client';
 
 type Row = {
+  approvalStatus?: z.infer<typeof approvalStatusSchema>;
+  approvalVersion?: number;
+  approvalReason?: string;
+  description?: string;
+  website?: string;
+  contactEmail?: string;
+  members?: { user: { id: string; name: string; email: string; status: string; emailVerifiedAt: string | null } }[];
+  startsAt?: string | null;
+  endsAt?: string | null;
+  timezone?: string;
+  venue?: string;
+  onlineUrl?: string;
+  organization?: {
+    name: string;
+    approvalStatus: z.infer<typeof approvalStatusSchema>;
+    contactEmail: string;
+    website: string;
+  };
+  speakers?: { name: string; title: string }[];
+  media?: { digest: string }[];
+  sessions?: { title: string; description: string; startsAt: string; endsAt: string }[];
+  registrationForm?: { fields: { label: string; type: string; required: boolean }[] } | null;
   id: string;
   name?: string;
   email?: string;
@@ -85,6 +110,9 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
     [search, setSearch] = useState(''),
     [query, setQuery] = useState(''),
     [filter, setFilter] = useState('ALL');
+  const [approvalFilter, setApprovalFilter] = useState('ALL');
+  const [decision, setDecision] = useState('REJECT');
+  const [confirmed, setConfirmed] = useState(false);
   const [edit, setEdit] = useState<Row>(),
     [reason, setReason] = useState(''),
     [state, setState] = useState('ACTIVE'),
@@ -104,7 +132,10 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
       page +
       '&q=' +
       encodeURIComponent(query) +
-      (filter === 'ALL' ? '' : '&state=' + filter),
+      (filter === 'ALL' ? '' : '&state=' + filter) +
+      (['organizations', 'events'].includes(resource) && approvalFilter !== 'ALL'
+        ? '&approval=' + approvalFilter
+        : ''),
     schema,
     locale,
   );
@@ -120,6 +151,8 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
     grants: t('Recorded grants', 'المنح المسجلة'),
   };
   function open(row: Row) {
+    setDecision('REJECT');
+    setConfirmed(false);
     setEdit(row);
     setReason(
       resource === 'support'
@@ -230,6 +263,23 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
           </div>
         )}
         {list.state}
+        {['organizations', 'events'].includes(resource) && (
+          <FoundationSelect
+            label={t('Approval status', 'حالة الموافقة')}
+            value={approvalFilter}
+            options={['ALL', ...approvalStatusSchema.options]}
+            locale={locale}
+            onChange={(value) => {
+              setApprovalFilter(value);
+              setPage(1);
+            }}
+            optionLabel={(value) =>
+              value === 'ALL'
+                ? t('All requests', 'كل الطلبات')
+                : approvalLabel(locale, approvalStatusSchema.parse(value))
+            }
+          />
+        )}
         {action.notice}
         {list.data && (
           <>
@@ -257,6 +307,10 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
                     </TableCell>
                     <TableCell>
                       <div className="grid gap-2 break-words">
+                        {row.approvalStatus && (
+                          <Badge>{approvalLabel(locale, row.approvalStatus)}</Badge>
+                        )}
+                        {row.approvalReason && <p>{row.approvalReason}</p>}
                         {(row.status || row.state) && (
                           <span>{statusLabel(locale, row.status ?? row.state!)}</span>
                         )}
@@ -379,6 +433,123 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
               <BillingPanel key={edit.id} organizationId={edit.id} locale={locale} platform />
             )}
             {action.notice}
+            {['organizations', 'events'].includes(resource) && (
+              <div className="workspace-stack">
+                <h3>{edit.name ?? edit.title}</h3>
+                {resource === 'events' && Boolean(edit.media?.length) && (
+                  <Image
+                    src={'/api/platform/events/' + edit.id + '/cover'}
+                    width={640}
+                    height={360}
+                    unoptimized
+                    alt={t('Submitted event cover', 'غلاف الفعالية المقدّم للمراجعة')}
+                  />
+                )}
+                <p className="whitespace-pre-wrap break-words">{edit.description}</p>
+                <p>{edit.contactEmail ?? edit.organization?.contactEmail}</p>
+                {edit.members?.map(({ user }) => <p key={user.id}>{t('Owner: ', 'المالك: ')}{user.name} — {user.email} · {user.emailVerifiedAt ? t('Email confirmed', 'البريد مؤكّد') : t('Email unconfirmed', 'البريد غير مؤكّد')} · {statusLabel(locale, user.status)}</p>)}
+                <p className="break-all">{edit.website ?? edit.organization?.website}</p>
+                {edit.organization && (
+                  <p>
+                    {edit.organization.name} ·{' '}
+                    {approvalLabel(locale, edit.organization.approvalStatus)}
+                  </p>
+                )}
+                {edit.startsAt && (
+                  <p>
+                    {new Date(edit.startsAt).toLocaleString(locale === 'ar' ? 'ar-JO' : 'en-JO', {
+                      timeZone: edit.timezone,
+                    })}{' '}
+                    —{' '}
+                    {edit.endsAt &&
+                      new Date(edit.endsAt).toLocaleString(locale === 'ar' ? 'ar-JO' : 'en-JO', {
+                        timeZone: edit.timezone,
+                      })}{' '}
+                    ({edit.timezone})
+                  </p>
+                )}
+                <p className="break-all">{edit.venue || edit.onlineUrl}</p>
+                {edit.speakers?.map((speaker, index) => (
+                  <p key={index}>
+                    {speaker.name} · {speaker.title}
+                  </p>
+                ))}
+                {edit.sessions?.map((session, index) => (
+                  <p key={index}>
+                    {session.title} — {session.description}
+                  </p>
+                ))}
+                {edit.registrationForm?.fields.map((field, index) => (
+                  <p key={index}>
+                    {field.label}
+                    {field.required ? ' *' : ''}
+                  </p>
+                ))}
+                {edit.approvalStatus === 'PENDING' && (
+                  <form
+                    className="workspace-form"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void action.run(async () => {
+                        await foundationRequest(
+                          'platform/' + resource + '/' + edit.id + '/approval',
+                          z.object({ approvalStatus: approvalStatusSchema }),
+                          'PATCH',
+                          {
+                            decision,
+                            version: edit.approvalVersion,
+                            reason,
+                            confirmed,
+                          },
+                        );
+                        setEdit(undefined);
+                        list.refresh();
+                        stats.refresh();
+                        onChange?.();
+                      });
+                    }}
+                  >
+                    <FoundationSelect
+                      label={t('Review decision', 'قرار المراجعة')}
+                      value={decision}
+                      onChange={setDecision}
+                      locale={locale}
+                      options={['REJECT', 'APPROVE']}
+                      disabled={action.pending}
+                      optionLabel={(value) =>
+                        value === 'REJECT'
+                          ? t('Request corrections', 'طلب تعديلات')
+                          : t('Approve request', 'الموافقة على الطلب')
+                      }
+                    />
+                    <FormField label={t('Review reason', 'سبب القرار')} required>
+                      <Textarea
+                        required
+                        minLength={5}
+                        maxLength={500}
+                        value={reason}
+                        onChange={(event) => setReason(event.target.value)}
+                      />
+                    </FormField>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={confirmed}
+                        onChange={(event) => setConfirmed(event.target.checked)}
+                      />
+                      {t(
+                        'I checked the organization identity and submitted details.',
+                        'راجعت هوية المؤسسة والتفاصيل المقدّمة.',
+                      )}
+                    </label>
+                    <Button disabled={action.pending || !confirmed}>
+                      {t('Confirm review decision', 'تأكيد قرار المراجعة')}
+                    </Button>
+                  </form>
+                )}
+              </div>
+            )}
             <form
               className="workspace-form"
               onSubmit={(event) => {

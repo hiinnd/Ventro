@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { approvalStatusSchema, approvalReviewSchema } from './approvals';
+export * from './approvals';
 export * from './password';
 export * from './engagement';
 export * from './certificates';
@@ -97,6 +99,8 @@ export const organizationSchema = z.object({
   role: organizationRoleSchema,
   logoDigest: z.string().nullable(),
   createdAt: z.iso.datetime(),
+  approvalStatus: approvalStatusSchema,
+  approvalReview: approvalReviewSchema,
 });
 export type Organization = z.infer<typeof organizationSchema>;
 export const memberSchema = z.object({
@@ -231,6 +235,8 @@ export const eventSchema = z.object({
   speakers: z.array(eventSpeakerSchema),
   sessions: z.array(eventSessionSchema),
   updatedAt: z.iso.datetime(),
+  approvalStatus: approvalStatusSchema,
+  approvalReview: approvalReviewSchema.optional(),
 });
 export type Event = z.infer<typeof eventSchema>;
 export const eventListSchema = paginatedSchema(eventSchema);

@@ -74,6 +74,17 @@ describe('authentication security primitives', () => {
       SMTP_REQUIRE_TLS: 'true',
     };
     expect(validateEnvironment(base).AUTH_APP_URL).toBe(base.AUTH_APP_URL);
+    expect(
+      validateEnvironment({ ...base, PLATFORM_ADMIN_BOOTSTRAP_EMAIL: '  Selected@Example.com  ' })
+        .PLATFORM_ADMIN_BOOTSTRAP_EMAIL,
+    ).toBe('selected@example.com');
+    expect(
+      validateEnvironment({ ...base, PLATFORM_ADMIN_BOOTSTRAP_EMAIL: '' })
+        .PLATFORM_ADMIN_BOOTSTRAP_EMAIL,
+    ).toBeUndefined();
+    expect(() => validateEnvironment({ ...base, PLATFORM_ADMIN_BOOTSTRAP_EMAIL: '*' })).toThrow(
+      'PLATFORM_ADMIN_BOOTSTRAP_EMAIL',
+    );
     expect(() => validateEnvironment({ ...base, AUTH_SECRET: '' })).toThrow('AUTH_SECRET');
     expect(() => validateEnvironment({ ...base, SMTP_REQUIRE_TLS: 'false' })).toThrow('TLS');
     expect(() => validateEnvironment({ ...base, SMTP_FROM: 'no-reply@ventro.test' })).toThrow(

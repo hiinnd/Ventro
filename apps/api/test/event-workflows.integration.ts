@@ -29,6 +29,7 @@ let api: ChildProcess | undefined;
 let baseUrl = '';
 let startupError = '';
 let owner: Actor;
+let reviewer: Actor;
 let organizationId = '';
 let sequence = 0;
 
@@ -45,6 +46,23 @@ function call(
   if (actor) requestToApi.set('Cookie', actor.cookie);
   if (method !== 'get') requestToApi.send(body ?? {});
   return requestToApi;
+}
+async function approveCurrentEvent(id: string) {
+  let row = await db.event.findUniqueOrThrow({ where: { id } });
+  if (row.approvalStatus !== 'PENDING') {
+    await call(
+      owner,
+      'post',
+      'organizations/' + organizationId + '/events/' + id + '/publish',
+    ).expect(200);
+    row = await db.event.findUniqueOrThrow({ where: { id } });
+  }
+  await call(reviewer, 'patch', 'platform/events/' + id + '/approval', {
+    decision: 'APPROVE',
+    version: row.approvalVersion,
+    confirmed: true,
+    reason: 'Isolated workflow event details reviewed',
+  }).expect(200);
 }
 async function person(locale = 'en') {
   const email = 'registration-' + run + '-' + ++sequence + '@example.test';
@@ -97,6 +115,8 @@ async function eventEmail(email: string, subject = 'Your VENTRO registration is 
 async function event(capacity: number | null, deadline?: Date) {
   const row = await db.event.create({
     data: {
+      approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
       organizationId,
       categoryId: (
         await db.eventCategory.upsert({
@@ -202,8 +222,12 @@ describe('Phase 4 event and registration workflows with real isolated services',
       api!.once('exit', (code) => reject(new Error('API exited: ' + code + ' ' + startupError)));
     });
     owner = await person();
+    reviewer = await person();
+    await db.user.update({ where: { id: reviewer.id }, data: { platformRole: 'PLATFORM_ADMIN' } });
     const org = await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: 'Registration fixture',
         slug: 'registration-fixture-' + run,
         members: { create: { userId: owner.id, role: 'OWNER' } },
@@ -327,6 +351,7 @@ describe('Phase 4 event and registration workflows with real isolated services',
     await call(owner, 'post', base(id) + '/publish').expect(400);
     await call(owner, 'patch', base(id), { startsAt, endsAt }).expect(200);
     await call(owner, 'post', base(id) + '/publish').expect(200);
+    await approveCurrentEvent(id);
     await call(owner, 'patch', base(id), { startsAt: null }).expect(400);
   });
   it('uses safe covers, copies full draft configuration and hides media for archived organizations', async () => {
@@ -348,6 +373,7 @@ describe('Phase 4 event and registration workflows with real isolated services',
       'cover.svg',
     ).expect(400);
     await upload(png, 'cover.png').expect(201);
+    await approveCurrentEvent(row.id);
     await call(undefined, 'get', 'events/' + row.slug + '/cover')
       .expect(200)
       .expect('Content-Type', /image\/png/);
@@ -441,6 +467,7 @@ describe('Phase 4 event and registration workflows with real isolated services',
       await call(owner, 'post', path, { fields: invalid }).expect(400);
     await call(owner, 'post', path, { fields }).expect(201);
     await call(owner, 'post', path + '/publish').expect(200);
+    await approveCurrentEvent(row.id);
     const valid = {
       choice: 'No',
       detail: 'trigger',
@@ -489,6 +516,7 @@ describe('Phase 4 event and registration workflows with real isolated services',
       participant = await person();
     await call(owner, 'post', base(row.id) + '/registration-form', { fields: [] }).expect(201);
     await call(owner, 'post', base(row.id) + '/registration-form/publish').expect(200);
+    await approveCurrentEvent(row.id);
     const result = await call(
       undefined,
       'post',

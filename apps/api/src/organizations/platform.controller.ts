@@ -7,9 +7,11 @@ import {
   Patch,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import {
   AuthRate,
   AuthRateGuard,
@@ -30,6 +32,8 @@ import {
   SupportReviewDto,
 } from './platform.dto';
 import { PlatformService } from './platform.service';
+import { ApprovalService } from './approval.service';
+import { ApprovalDecisionDto } from './approval.dto';
 const uuid = new ParseUUIDPipe({ version: '4' });
 @ApiTags('Platform')
 @ApiCookieAuth('ventro-session')
@@ -43,9 +47,37 @@ const uuid = new ParseUUIDPipe({ version: '4' });
   PlatformAdminGuard,
 )
 export class PlatformManagementController {
-  constructor(private readonly platform: PlatformService) {}
+  constructor(
+    private readonly platform: PlatformService,
+    private readonly approvals: ApprovalService,
+  ) {}
+  @Patch('organizations/:id/approval') @AuthRate('org-write') reviewOrganization(
+    @Req() req: AuthRequest,
+    @Param('id', uuid) id: string,
+    @Body() body: ApprovalDecisionDto,
+  ) {
+    return this.approvals.review(authenticated(req), 'ORGANIZATION', id, body, auditContext(req));
+  }
+  @Patch('events/:id/approval') @AuthRate('org-write') reviewEvent(
+    @Req() req: AuthRequest,
+    @Param('id', uuid) id: string,
+    @Body() body: ApprovalDecisionDto,
+  ) {
+    return this.approvals.review(authenticated(req), 'EVENT', id, body, auditContext(req));
+  }
   @Get('statistics') stats(@Req() req: AuthRequest) {
     return this.platform.stats(authenticated(req));
+  }
+  @Get('events/:id/cover') async cover(
+    @Req() req: AuthRequest,
+    @Param('id', uuid) id: string,
+    @Res() res: Response,
+  ) {
+    const image = await this.platform.eventCover(authenticated(req), id);
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(image);
   }
   @Get('manage/:resource') list(
     @Req() req: AuthRequest,

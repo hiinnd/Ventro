@@ -98,6 +98,8 @@ for (const locale of ['en', 'ar'] as const)
         });
         const org = await db.organization.create({
           data: {
+            approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
             name: key,
             slug: key,
             locale,
@@ -109,6 +111,8 @@ for (const locale of ['en', 'ar'] as const)
         });
         const event = await db.event.create({
           data: {
+            approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
             organizationId: org.id,
             categoryId: category.id,
             title: key + ' event',

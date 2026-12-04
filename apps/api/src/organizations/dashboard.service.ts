@@ -4,6 +4,7 @@ import { Prisma } from '../generated/prisma/client';
 import type { AuthContext } from '../auth/auth.service';
 import { OrganizationService } from './organization.service';
 import { readAnalytics } from './analytics';
+import { approvalSelect, approvalReviewView } from './approval.policy';
 import type {
   DashboardActivityQuery,
   DashboardOverviewQuery,
@@ -47,6 +48,7 @@ export class DashboardService {
           role: true,
           organization: {
             select: {
+              ...approvalSelect,
               id: true,
               name: true,
               slug: true,
@@ -65,6 +67,7 @@ export class DashboardService {
       return {
         items: rows.map(({ role, organization: { logo, ...org } }) => ({
           ...org,
+          approvalReview: approvalReviewView(org),
           role,
           logoDigest: logo?.digest ?? null,
           createdAt: org.createdAt.toISOString(),

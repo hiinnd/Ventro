@@ -8,6 +8,7 @@ import { AuditService, type AuditContext } from '../auth/audit.service';
 import { tokenHash } from '../auth/crypto';
 import { PrismaService } from '../database/prisma.service';
 import { OrganizationService } from '../organizations/organization.service';
+import { approvedPublicationWhere } from '../organizations/approval.policy';
 import type { ScanTicketDto } from './ticketing.dto';
 
 @Injectable()
@@ -218,7 +219,11 @@ export class TicketingService {
         ticket.registration.event.organizationId !== organizationId
       )
         throw new NotFoundException('Ticket is not valid for this event');
-      if (ticket.registration.event.status !== 'PUBLISHED')
+      if (
+        !(await tx.event.count({
+          where: { id: eventId, organizationId, ...approvedPublicationWhere },
+        }))
+      )
         throw new ConflictException('Event is not open for check-in');
       if (ticket.revokedAt || ticket.registration.status !== 'CONFIRMED')
         throw new ConflictException('Ticket is revoked or inactive');

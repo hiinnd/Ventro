@@ -11,6 +11,7 @@ import { NotificationsService } from './notifications.service';
 import { PlatformManagementController } from './platform.controller';
 import { AccountSupportController } from './account-support.controller';
 import { PlatformService } from './platform.service';
+import { ApprovalService } from './approval.service';
 @Module({
   imports: [AuthModule, DatabaseModule, RedisModule],
   controllers: [
@@ -27,7 +28,8 @@ import { PlatformService } from './platform.service';
     OrganizationOriginGuard,
     PlatformAdminGuard,
     PlatformService,
+    ApprovalService,
   ],
-  exports: [OrganizationService, OrganizationOriginGuard],
+  exports: [OrganizationService, OrganizationOriginGuard, ApprovalService],
 })
 export class OrganizationModule {}

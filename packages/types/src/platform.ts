@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import { approvalStatusSchema } from './approvals';
+const approvalFields = {
+  approvalStatus: approvalStatusSchema,
+  approvalVersion: z.number().int().nonnegative(),
+  approvalRequestedAt: z.iso.datetime().nullable(),
+  approvalReviewedAt: z.iso.datetime().nullable(),
+  approvalReason: z.string(),
+};
 export const subscriptionPlanSchema = z.enum(['FREE', 'PRO', 'BUSINESS']);
 export const subscriptionStateSchema = z.enum([
   'ACTIVE',
@@ -102,6 +110,11 @@ export const platformListSchemas = {
   ),
   organizations: list(
     z.object({
+      ...approvalFields,
+      description: z.string(),
+      website: z.string(),
+      contactEmail: z.string(),
+      members: z.array(z.object({ user: z.object({ id, name: z.string(), email: z.email(), status: z.string(), platformRole: z.string(), emailVerifiedAt: date.nullable(), createdAt: date }) })),
       id,
       name: z.string(),
       slug: z.string(),
@@ -114,6 +127,32 @@ export const platformListSchemas = {
   ),
   events: list(
     z.object({
+      ...approvalFields,
+      description: z.string(),
+      startsAt: date.nullable(),
+      endsAt: date.nullable(),
+      timezone: z.string(),
+      locationType: z.string(),
+      venue: z.string(),
+      onlineUrl: z.string(),
+      capacity: z.number().nullable(),
+      visibility: z.string(),
+      organization: z.object({
+        name: z.string(),
+        approvalStatus: approvalStatusSchema,
+        contactEmail: z.string(),
+        website: z.string(),
+      }),
+      speakers: z.array(z.object({ name: z.string(), title: z.string() })),
+      media: z.array(z.object({ digest: z.string() })),
+      sessions: z.array(
+        z.object({ title: z.string(), description: z.string(), startsAt: date, endsAt: date }),
+      ),
+      registrationForm: z
+        .object({
+          fields: z.array(z.object({ label: z.string(), type: z.string(), required: z.boolean() })),
+        })
+        .nullable(),
       id,
       title: z.string(),
       slug: z.string(),

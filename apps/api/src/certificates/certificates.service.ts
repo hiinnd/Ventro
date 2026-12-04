@@ -528,7 +528,7 @@ export class CertificatesService implements OnModuleInit, OnModuleDestroy {
       ) evidence) proof ON proof."checkedAt" IS NOT NULL
       WHERE r."userId"=${passport.userId}::uuid AND r."status"='CONFIRMED' AND k."revokedAt" IS NULL
       AND e."status" <> 'CANCELLED' AND e."endsAt" <= NOW() AND o."archivedAt" IS NULL
-      AND (${publicOnly ? Prisma.sql`e."visibility"='PUBLIC' AND e."status"='PUBLISHED'` : Prisma.sql`true`})`;
+      AND (${publicOnly ? Prisma.sql`e."visibility"='PUBLIC' AND e."status"='PUBLISHED' AND e."approvalStatus"='APPROVED' AND o."approvalStatus"='APPROVED'` : Prisma.sql`true`})`;
     const attendance = includeAttendance
       ? await tx.$queryRaw<
           Array<{ id: string; title: string; endsAt: Date; checkedAt: Date }>

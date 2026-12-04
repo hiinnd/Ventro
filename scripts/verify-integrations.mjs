@@ -61,6 +61,7 @@ Object.assign(env, {
   SMTP_USER: '',
   SMTP_PASSWORD: '',
   SMTP_FROM: 'no-reply@ventro.test',
+  PLATFORM_ADMIN_BOOTSTRAP_EMAIL: '',
   ...(allProduction ? { SWAGGER_ENABLED: 'false' } : {}),
 });
 async function ready(url) {

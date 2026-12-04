@@ -91,6 +91,8 @@ async function start() {
 async function event(visibility: 'PUBLIC' | 'PRIVATE' = 'PUBLIC', org = organizationId) {
   return db.event.create({
     data: {
+      approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
       organizationId: org,
       title: 'Certificate event ' + ++sequence,
       slug: 'certificate-' + randomUUID(),
@@ -224,6 +226,8 @@ describe('certificates and Event Passport with real PostgreSQL, Redis, PDFs and 
     organizationId = (
       await db.organization.create({
         data: {
+          approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
           name: 'Certificate organizer',
           slug: 'cert-' + run,
           members: {
@@ -239,6 +243,8 @@ describe('certificates and Event Passport with real PostgreSQL, Redis, PDFs and 
     otherOrganizationId = (
       await db.organization.create({
         data: {
+          approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
           name: 'Other certificate tenant',
           slug: 'other-cert-' + run,
           members: { create: { userId: foreign.id, role: 'OWNER' } },

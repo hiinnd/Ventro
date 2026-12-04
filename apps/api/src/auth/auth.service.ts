@@ -255,7 +255,27 @@ export class AuthService {
         data: { usedAt: new Date() },
       });
       if (consumed.count !== 1) throw invalidLink();
-      await tx.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+      const selectedAdmin = this.config.get('PLATFORM_ADMIN_BOOTSTRAP_EMAIL', { infer: true });
+      const grantAdmin = Boolean(
+        selectedAdmin &&
+        normalizeEmail(user.email) === selectedAdmin &&
+        user.platformRole !== 'PLATFORM_ADMIN',
+      );
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          emailVerifiedAt: new Date(),
+          ...(grantAdmin ? { platformRole: 'PLATFORM_ADMIN' } : {}),
+        },
+      });
+      if (grantAdmin)
+        await this.audit.write(
+          'PLATFORM_ROLE_CHANGED',
+          user.id,
+          context,
+          { userId: user.id, role: 'PLATFORM_ADMIN', source: 'VERIFIED_OPERATOR_BOOTSTRAP' },
+          tx,
+        );
       const guestRegistrations = await tx.registration.findMany({
         where: { userId: null, attendeeEmail: user.email },
         select: { id: true, eventId: true, ticket: { select: { id: true } } },

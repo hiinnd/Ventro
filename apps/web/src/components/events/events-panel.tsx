@@ -1,4 +1,5 @@
 'use client';
+import { approvalLabel } from '../../lib/organizations/approval-label';
 import { useEffect, useState } from 'react';
 import {
   eventListSchema,
@@ -86,6 +87,8 @@ export function EventsPanel({
             <Badge variant={item.status === 'PUBLISHED' ? 'success' : 'neutral'}>
               {item.status}
             </Badge>
+            <Badge>{approvalLabel(locale, item.approvalStatus)}</Badge>
+            {item.approvalReview?.reason && <p>{item.approvalReview.reason}</p>}
             <h3>{item.title || t('Untitled event', 'فعالية دون عنوان')}</h3>
             <p>
               {item.startsAt
@@ -212,10 +215,12 @@ function EventBuilder({
     setPending(true);
     setError('');
     try {
+      let outcome = t('Draft saved.', 'تم حفظ المسودة.');
       const persisted = await dashboardRequest(base, eventSchema, {
         method: 'PATCH',
         body: makeBody(),
       });
+      setEventStatus(persisted.status);
       setSessions((rows) =>
         rows.map((row, index) => ({ ...row, id: persisted.sessions[index]?.id })),
       );
@@ -226,24 +231,26 @@ function EventBuilder({
         if (
           !confirm(
             t(
-              'Publish this event? Participants will be able to discover it when it is public.',
-              'هل تريد نشر الفعالية؟ سيتمكن المشاركون من اكتشافها عندما تكون عامة.',
+              'Submit this event for administrator review? Public events appear only after approval.',
+              'هل تريد إرسال الفعالية لمراجعة الإدارة؟ لن تظهر الفعالية العامة إلا بعد الموافقة.',
             ),
           )
         )
           return;
-        await dashboardRequest(base + '/publish', eventSchema, { body: {} });
-        setEventStatus('PUBLISHED');
+        const submitted = await dashboardRequest(base + '/publish', eventSchema, { body: {} });
+        setEventStatus(submitted.status);
+        outcome =
+          submitted.approvalStatus === 'PENDING'
+            ? t('Sent for administrator review.', 'تم الإرسال لمراجعة الإدارة.')
+            : t('Event is already published.', 'الفعالية منشورة بالفعل.');
       }
       saved();
-      setNotice(
-        publish ? t('Event published.', 'تم نشر الفعالية.') : t('Draft saved.', 'تم حفظ المسودة.'),
-      );
+      setNotice(outcome);
     } catch {
       setError(
         t(
-          'Unable to save. Check event details and schedule.',
-          'تعذر الحفظ. راجع تفاصيل الفعالية والجدول.',
+          'Unable to save. Check organization approval, event details and schedule.',
+          'تعذر الحفظ. راجع موافقة المؤسسة وتفاصيل الفعالية والجدول.',
         ),
       );
     } finally {
@@ -278,7 +285,8 @@ function EventBuilder({
         { method: 'POST', headers: { 'X-Ventro-CSRF': '1' }, body: form },
       );
       if (!response.ok) throw new Error();
-      eventSchema.parse(await response.json());
+      const updated = eventSchema.parse(await response.json());
+      setEventStatus(updated.status);
       saved();
       setNotice(t('Cover uploaded.', 'تم رفع الغلاف.'));
     } catch {
@@ -298,8 +306,8 @@ function EventBuilder({
       closeLabel={t('Close builder', 'إغلاق المنشئ')}
       title={t('Event builder', 'منشئ الفعالية')}
       description={t(
-        'Save a draft at any point. Publishing uses final server checks.',
-        'احفظ مسودة في أي وقت. يستخدم النشر تحقق الخادم النهائي.',
+        'Save drafts at any point. Publication requires administrator approval. Changes to approved content pause public registration and check-in until reviewed again.',
+        'احفظ المسودات في أي وقت. يتطلب النشر موافقة الإدارة. تعديل المحتوى المعتمد يوقف التسجيل العام والدخول حتى مراجعته مجددًا.',
       )}
     >
       <ol className="dash-builder-steps">
@@ -577,7 +585,7 @@ function EventBuilder({
         )}
         {step === 3 && (
           <Button disabled={pending || eventStatus === 'CANCELLED'} onClick={() => void save(true)}>
-            {t('Publish event', 'نشر الفعالية')}
+            {t('Submit for review', 'إرسال للمراجعة')}
           </Button>
         )}
       </div>

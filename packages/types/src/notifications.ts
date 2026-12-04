@@ -8,6 +8,8 @@ export const notificationKindSchema = z.enum([
   'EVENT_CANCELLED',
   'CERTIFICATE_ISSUED',
   'ORGANIZATION_INVITATION',
+  'APPROVAL_REQUESTED',
+  'APPROVAL_DECIDED',
 ]);
 export const notificationPreferencesSchema = z
   .object({
@@ -49,6 +51,8 @@ export const deliveryHistorySchema = z.object({
         'EVENT_UPDATED',
         'EVENT_CANCELLED',
         'CERTIFICATE_NOTIFICATION',
+        'APPROVAL_REQUESTED',
+        'APPROVAL_DECIDED',
       ]),
       status: z.enum(['PENDING', 'PROCESSING', 'SENT', 'FAILED', 'CANCELLED']),
       attempts: z.number().int().nonnegative(),

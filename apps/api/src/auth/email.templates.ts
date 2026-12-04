@@ -11,6 +11,18 @@ export const emailPayloadSchema = z.object({
   participantName: z.string().max(100).optional(),
   link: webUrl.optional(),
   organizationName: z.string().max(120).optional(),
+  approval: z
+    .object({
+      target: z.enum(['ORGANIZATION', 'EVENT']),
+      targetId: z.uuid(),
+      organizationId: z.uuid(),
+      version: z.number().int().nonnegative(),
+      status: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
+      recipientRole: z.enum(['ADMIN', 'ORGANIZER']),
+      title: z.string().max(180),
+      reason: z.string().max(500).optional(),
+    })
+    .optional(),
   event: z
     .object({
       title: z.string().min(1).max(180),
@@ -37,6 +49,16 @@ export const escapeEmailHtml = (value: string) =>
 
 const copy = {
   en: {
+    APPROVAL_REQUESTED: [
+      'A VENTRO approval request needs review',
+      'A new review request is waiting in Platform Admin. Check the organization and event details before making a decision.',
+      'Review request',
+    ],
+    APPROVAL_DECIDED: [
+      'Your VENTRO review decision is available',
+      'A platform administrator reviewed your request. Open your workspace to see the current decision and any requested corrections.',
+      'View decision',
+    ],
     VERIFY_EMAIL: [
       'Verify your VENTRO email',
       'Open the link and choose Verify email. This link expires within 24 hours.',
@@ -84,6 +106,16 @@ const copy = {
     ],
   },
   ar: {
+    APPROVAL_REQUESTED: [
+      'طلب موافقة جديد بانتظار المراجعة في VENTRO',
+      'يوجد طلب مراجعة جديد في إدارة المنصة. راجع بيانات الجهة ومحتوى الفعالية قبل اتخاذ القرار.',
+      'مراجعة الطلب',
+    ],
+    APPROVAL_DECIDED: [
+      'قرار مراجعة طلبك في VENTRO متاح',
+      'راجع أدمن المنصة طلبك. افتح مساحة مؤسستك للاطلاع على القرار الحالي والتعديلات المطلوبة إن وُجدت.',
+      'عرض القرار',
+    ],
     VERIFY_EMAIL: [
       'تأكيد بريدك في VENTRO',
       'افتح الرابط ثم اختر تأكيد البريد. تنتهي صلاحيته خلال ٢٤ ساعة.',
@@ -173,6 +205,24 @@ export function renderTransactionalEmail(
     ? t('Hello ', 'مرحبًا ') + payload.participantName
     : t('Hello', 'مرحبًا');
   const details: Array<[string, string]> = [];
+  if (payload.approval) {
+    details.push([
+      payload.approval.target === 'ORGANIZATION'
+        ? t('Organization', 'المؤسسة')
+        : t('Event', 'الفعالية'),
+      payload.approval.title,
+    ]);
+    details.push([
+      t('Review status', 'حالة المراجعة'),
+      payload.approval.status === 'PENDING'
+        ? t('Pending review', 'بانتظار المراجعة')
+        : payload.approval.status === 'APPROVED'
+          ? t('Approved', 'موافق عليه')
+          : t('Changes required', 'يلزم إجراء تعديلات'),
+    ]);
+    if (payload.approval.reason)
+      details.push([t('Administrator note', 'ملاحظة الأدمن'), payload.approval.reason]);
+  }
   if (payload.organizationName && !event)
     details.push([t('Organization', 'المؤسسة'), payload.organizationName]);
   if (event) {

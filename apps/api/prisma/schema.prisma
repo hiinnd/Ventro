@@ -25,6 +25,14 @@ enum PlatformRole {
   PLATFORM_ADMIN
 }
 
+enum ApprovalStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+  LEGACY
+}
+
 enum InvitationStatus {
   PENDING
   ACCEPTED
@@ -42,6 +50,8 @@ enum EmailKind {
   EVENT_UPDATED
   EVENT_CANCELLED
   CERTIFICATE_NOTIFICATION
+  APPROVAL_REQUESTED
+  APPROVAL_DECIDED
 }
 
 enum NotificationKind {
@@ -52,6 +62,8 @@ enum NotificationKind {
   EVENT_CANCELLED
   CERTIFICATE_ISSUED
   ORGANIZATION_INVITATION
+  APPROVAL_REQUESTED
+  APPROVAL_DECIDED
 }
 
 enum EmailStatus {
@@ -141,6 +153,10 @@ model User {
   supportRequests SupportRequest[]
   contentReports ContentReport[]
   subscriptionChanges SubscriptionChange[]
+  organizationApprovalRequests Organization[] @relation("OrganizationApprovalRequester")
+  organizationApprovalReviews Organization[] @relation("OrganizationApprovalReviewer")
+  eventApprovalRequests Event[] @relation("EventApprovalRequester")
+  eventApprovalReviews Event[] @relation("EventApprovalReviewer")
 }
 
 model Session {
@@ -196,6 +212,15 @@ model Organization {
   contactEmail   String                   @default("") @db.VarChar(254)
   timezone       String                   @default("Asia/Amman") @db.VarChar(80)
   locale         String                   @default("en") @db.VarChar(2)
+  approvalStatus ApprovalStatus @default(NOT_SUBMITTED)
+  approvalVersion Int @default(0)
+  approvalRequestedAt DateTime? @db.Timestamptz(3)
+  approvalRequestedById String? @db.Uuid
+  approvalRequestedBy User? @relation("OrganizationApprovalRequester", fields: [approvalRequestedById], references: [id], onDelete: SetNull)
+  approvalReviewedAt DateTime? @db.Timestamptz(3)
+  approvalReviewedById String? @db.Uuid
+  approvalReviewedBy User? @relation("OrganizationApprovalReviewer", fields: [approvalReviewedById], references: [id], onDelete: SetNull)
+  approvalReason String @default("") @db.VarChar(500)
   archivedAt     DateTime?                @db.Timestamptz(3)
   subscription OrganizationSubscription?
   subscriptionHistory SubscriptionChange[]
@@ -211,6 +236,8 @@ model Organization {
   certificateTemplates CertificateTemplate[]
   certificates     Certificate[]
   notifications    Notification[]
+
+  @@index([approvalStatus, createdAt])
 }
 
 model EventCategory {
@@ -246,6 +273,15 @@ model Event {
   cancelledAt          DateTime?         @db.Timestamptz(3)
   moderationBlockedAt DateTime? @db.Timestamptz(3)
   moderationReason String @default("") @db.VarChar(500)
+  approvalStatus ApprovalStatus @default(NOT_SUBMITTED)
+  approvalVersion Int @default(0)
+  approvalRequestedAt DateTime? @db.Timestamptz(3)
+  approvalRequestedById String? @db.Uuid
+  approvalRequestedBy User? @relation("EventApprovalRequester", fields: [approvalRequestedById], references: [id], onDelete: SetNull)
+  approvalReviewedAt DateTime? @db.Timestamptz(3)
+  approvalReviewedById String? @db.Uuid
+  approvalReviewedBy User? @relation("EventApprovalReviewer", fields: [approvalReviewedById], references: [id], onDelete: SetNull)
+  approvalReason String @default("") @db.VarChar(500)
   reports ContentReport[]
   createdAt            DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime          @updatedAt @db.Timestamptz(3)
@@ -265,6 +301,7 @@ model Event {
   emailCampaigns       EmailCampaign[]
 
   @@index([organizationId, updatedAt])
+  @@index([approvalStatus, createdAt])
   @@index([status, visibility, startsAt])
   @@index([status, startsAt])
   @@index([categoryId])

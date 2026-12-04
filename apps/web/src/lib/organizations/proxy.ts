@@ -23,6 +23,8 @@ import {
   platformListSchemas,
   billingOverviewSchema,
   supportListSchema,
+  approvalStatusSchema,
+  approvalReviewSchema,
 } from '@ventro/types';
 import { authApiUrl } from '../auth/server';
 import { authCookieHeader, isSafeAuthMutation } from '../auth/routes';
@@ -38,7 +40,14 @@ export function organizationProxyTarget(resource: string, segments: string[], me
       logo: false,
       upload: false,
     });
+    if (
+      method === 'PATCH' &&
+      new RegExp('^(organizations|events)/' + uuid + '/approval$').test(path)
+    )
+      return route(z.object({ approvalStatus: approvalStatusSchema }));
     if (method === 'GET') {
+      if (new RegExp('^events/' + uuid + '/cover$').test(path))
+        return { ...route(message), logo: true };
       if (path === 'organizations') return route(platformOrganizationListSchema);
       if (path === 'statistics') return route(platformStatisticsSchema);
       const kind = segments[1];
@@ -84,6 +93,10 @@ export function organizationProxyTarget(resource: string, segments: string[], me
   });
   if (!path && ['GET', 'POST'].includes(method))
     return route(method === 'GET' ? organizationListSchema : organizationSchema);
+  if (method === 'POST' && new RegExp('^' + uuid + '/approval$').test(path))
+    return route(
+      z.object({ approvalStatus: approvalStatusSchema, approvalReview: approvalReviewSchema }),
+    );
   if (new RegExp('^' + uuid + '/billing$').test(path) && method === 'GET')
     return route(billingOverviewSchema);
   if (new RegExp('^' + uuid + '/billing/cancel$').test(path) && method === 'POST')
@@ -195,6 +208,8 @@ export async function proxyOrganization(
       seen.add(key);
       if (
         (key === 'q' && value.length <= 120) ||
+        (key === 'approval' &&
+          ['NOT_SUBMITTED', 'PENDING', 'APPROVED', 'REJECTED', 'LEGACY'].includes(value)) ||
         (key === 'state' && ['OPEN', 'IN_REVIEW', 'RESOLVED', 'DISMISSED'].includes(value))
       ) {
         url.searchParams.set(key, value);
@@ -305,7 +320,7 @@ export async function proxyOrganization(
       const bytes = await response.arrayBuffer();
       if (
         response.headers.get('content-type')?.split(';')[0] !== 'image/png' ||
-        bytes.byteLength > 524288
+        bytes.byteLength > (route.path.startsWith('platform/events/') ? 700 * 1024 : 524288)
       )
         throw new Error('Invalid image');
       outgoing.set('Content-Type', 'image/png');

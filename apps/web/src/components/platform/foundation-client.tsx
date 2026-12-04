@@ -152,6 +152,7 @@ export function FoundationSelect({
   onChange,
   locale,
   disabled,
+  optionLabel,
 }: {
   label: string;
   value: string;
@@ -159,6 +160,7 @@ export function FoundationSelect({
   onChange: (value: string) => void;
   locale: Locale;
   disabled?: boolean;
+  optionLabel?: (value: string) => string;
 }) {
   return (
     <Select value={value} onValueChange={onChange} disabled={disabled}>
@@ -170,7 +172,7 @@ export function FoundationSelect({
       <SelectContent>
         {options.map((option) => (
           <SelectItem key={option} value={option}>
-            {statusLabel(locale, option)}
+            {optionLabel ? optionLabel(option) : statusLabel(locale, option)}
           </SelectItem>
         ))}
       </SelectContent>

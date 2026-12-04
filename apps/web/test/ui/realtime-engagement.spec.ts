@@ -60,6 +60,8 @@ test.beforeAll(async () => {
   organizationId = (
     await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: 'Realtime browser workspace',
         slug: run,
         members: { create: { userId: owner.id, role: 'OWNER' } },
@@ -82,6 +84,8 @@ test.beforeAll(async () => {
       );
     events[locale] = await db.event.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         organizationId,
         title: locale === 'ar' ? 'فعالية التفاعل المباشر' : 'Live engagement event',
         slug: run + '-' + locale,

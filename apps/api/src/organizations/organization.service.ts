@@ -17,6 +17,11 @@ import { randomToken, tokenHash } from '../auth/crypto';
 import type { Environment } from '../config/environment';
 import { OrganizationAccessService } from './organization-access.service';
 import { BillingService } from '../billing/billing.service';
+import {
+  approvalSelect,
+  approvalReviewView,
+  invalidateOrganizationApproval,
+} from './approval.policy';
 import type {
   AssignRoleDto,
   CreateOrganizationDto,
@@ -26,6 +31,7 @@ import type {
 
 const PAGE_SIZE = 25 as const;
 const orgSelect = {
+  ...approvalSelect,
   id: true,
   name: true,
   slug: true,
@@ -114,6 +120,7 @@ export class OrganizationService {
     const { logo, ...fields } = row;
     return {
       ...fields,
+      approvalReview: approvalReviewView(row),
       role,
       logoDigest: logo?.digest ?? null,
       createdAt: row.createdAt.toISOString(),
@@ -144,6 +151,7 @@ export class OrganizationService {
       return {
         items: rows.map(({ role, organization: { logo, ...org } }) => ({
           ...org,
+          approvalReview: approvalReviewView(org),
           role,
           logoDigest: logo?.digest ?? null,
           createdAt: org.createdAt.toISOString(),
@@ -194,6 +202,13 @@ export class OrganizationService {
   }
   update(auth: AuthContext, id: string, input: OrganizationProfileDto, context: AuditContext) {
     return this.tenant(auth, id, 'organization:write', async (tx, role) => {
+      const before = await tx.organization.findUniqueOrThrow({ where: { id } });
+      if (
+        ['name', 'description', 'website', 'contactEmail'].some(
+          (key) => before[key as 'name'] !== input[key as 'name'],
+        )
+      )
+        await invalidateOrganizationApproval(tx, id, auth.user.id);
       await tx.organization.update({
         where: { id },
         data: {
@@ -299,6 +314,8 @@ export class OrganizationService {
           data: { status: 'REVOKED', respondedAt: new Date() },
         });
       }
+      if (previous.role !== role && (previous.role === 'OWNER' || role === 'OWNER'))
+        await invalidateOrganizationApproval(tx, id, auth.user.id);
       await this.log(
         tx,
         auth,
@@ -462,13 +479,10 @@ export class OrganizationService {
         await tx.organizationInvitation.findUnique({ where: { id: invitationId } }),
       );
       if (accept) {
-        if (
-          !(await tx.organizationMember.findUnique({
-            where: {
-              organizationId_userId: { organizationId: invitation.organizationId, userId: user.id },
-            },
-          }))
-        )
+        const existingMember = await tx.organizationMember.findUnique({ where: {
+          organizationId_userId: { organizationId: invitation.organizationId, userId: user.id },
+        } });
+        if (!existingMember)
           await this.billing.assertMember(tx, invitation.organizationId);
         if (
           (await tx.organizationMember.count({
@@ -489,6 +503,8 @@ export class OrganizationService {
           },
           update: {},
         });
+        if (!existingMember && invitation.role === 'OWNER')
+          await invalidateOrganizationApproval(tx, invitation.organizationId, auth.user.id);
         await tx.session.update({
           where: { id: auth.session.id },
           data: { activeOrganizationId: invitation.organizationId },
@@ -542,6 +558,11 @@ export class OrganizationService {
       }
       const digest = createHash('sha256').update(data).digest('hex');
       const bytes = new Uint8Array(data);
+      const previous = await tx.organizationLogo.findUnique({
+        where: { organizationId: id },
+        select: { digest: true },
+      });
+      if (previous?.digest !== digest) await invalidateOrganizationApproval(tx, id, auth.user.id);
       await tx.organizationLogo.upsert({
         where: { organizationId: id },
         create: { organizationId: id, data: bytes, digest },
@@ -560,6 +581,13 @@ export class OrganizationService {
   }
   removeLogo(auth: AuthContext, id: string, context: AuditContext) {
     return this.tenant(auth, id, 'organization:write', async (tx) => {
+      if (
+        await tx.organizationLogo.findUnique({
+          where: { organizationId: id },
+          select: { organizationId: true },
+        })
+      )
+        await invalidateOrganizationApproval(tx, id, auth.user.id);
       await tx.organizationLogo.deleteMany({ where: { organizationId: id } });
       await this.log(tx, auth, context, id, 'ORGANIZATION_LOGO_REMOVED');
       return { message: 'Logo removed' };

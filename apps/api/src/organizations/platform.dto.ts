@@ -14,6 +14,8 @@ import {
 import { PageDto } from './organization.dto';
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 export class PlatformQuery extends PageDto {
+  @IsOptional() @IsIn(['NOT_SUBMITTED', 'PENDING', 'APPROVED', 'REJECTED', 'LEGACY']) approval?:
+    'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'LEGACY';
   @IsOptional() @IsString() @MaxLength(120) q?: string;
   @IsOptional() @IsIn(['OPEN', 'IN_REVIEW', 'RESOLVED', 'DISMISSED']) state?:
     'OPEN' | 'IN_REVIEW' | 'RESOLVED' | 'DISMISSED';

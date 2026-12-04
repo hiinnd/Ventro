@@ -16,6 +16,10 @@ import { evaluateRegistrationAnswers, registrationSchemaIssue } from '@ventro/ty
 import type { Environment } from '../config/environment';
 import { OrganizationService } from '../organizations/organization.service';
 import { BillingService } from '../billing/billing.service';
+import {
+  approvedPublicationWhere,
+  invalidateEventApproval,
+} from '../organizations/approval.policy';
 import type {
   RegistrationExportQuery,
   RegistrationListQuery,
@@ -84,6 +88,10 @@ export class RegistrationsService {
       if (!event) throw new NotFoundException('Event not found');
       if (event.status === 'CANCELLED')
         throw new ConflictException('Cancelled events cannot be edited');
+      const before = await tx.registrationForm.findUnique({
+        where: { eventId },
+        include: formInclude,
+      });
       const form = await tx.registrationForm.upsert({
         where: { eventId },
         create: { eventId, status: 'DRAFT' },
@@ -126,6 +134,23 @@ export class RegistrationsService {
         where: { id: form.id },
         include: formInclude,
       });
+      const fieldSnapshot = (fields: typeof saved.fields) =>
+        JSON.stringify(
+          fields.map(
+            ({ key, type, label, helpText, required, options, visibilityRule, position }) => ({
+              key,
+              type,
+              label,
+              helpText,
+              required,
+              options,
+              visibilityRule,
+              position,
+            }),
+          ),
+        );
+      if (fieldSnapshot(before?.fields ?? []) !== fieldSnapshot(saved.fields))
+        await invalidateEventApproval(tx, eventId, auth.user.id);
       await this.audit.write(
         'REGISTRATION_FORM_SAVED',
         auth.user.id,
@@ -149,8 +174,7 @@ export class RegistrationsService {
       if (!form) throw formError('Create a registration form first');
       const issue = registrationSchemaIssue(form.fields);
       if (issue) throw formError(issue);
-      if (event.status !== 'PUBLISHED')
-        throw formError('Publish the event before its registration form');
+      if (event.status === 'CANCELLED') throw formError('Cancelled events cannot be edited');
       await tx.registrationForm.update({ where: { id: form.id }, data: { status: 'PUBLISHED' } });
       await this.audit.write(
         'REGISTRATION_FORM_PUBLISHED',
@@ -167,9 +191,8 @@ export class RegistrationsService {
     const event = await this.db.event.findFirst({
       where: {
         slug,
-        status: 'PUBLISHED',
+        ...approvedPublicationWhere,
         visibility: 'PUBLIC',
-        organization: { archivedAt: null },
       },
       select: { id: true, registrationForm: { include: formInclude } },
     });
@@ -221,9 +244,8 @@ export class RegistrationsService {
         const event = await tx.event.findFirst({
           where: {
             slug,
-            status: 'PUBLISHED',
+            ...approvedPublicationWhere,
             visibility: 'PUBLIC',
-            organization: { archivedAt: null },
           },
           include: { registrationForm: { include: formInclude } },
         });

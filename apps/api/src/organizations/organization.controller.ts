@@ -40,6 +40,7 @@ import {
 import { OrganizationOriginGuard, PlatformAdminGuard } from './organization.guards';
 import { OrganizationService } from './organization.service';
 import { DashboardService } from './dashboard.service';
+import { ApprovalService } from './approval.service';
 import {
   DashboardActivityQuery,
   DashboardOverviewQuery,
@@ -57,6 +58,7 @@ export class OrganizationController {
   constructor(
     private readonly organizations: OrganizationService,
     private readonly dashboard: DashboardService,
+    private readonly approvals: ApprovalService,
   ) {}
   @Get()
   list(@Req() req: AuthRequest, @Query() query: PageDto) {
@@ -149,6 +151,12 @@ export class OrganizationController {
   @AuthRate('org-write')
   activate(@Req() req: AuthRequest, @Param('organizationId', uuid) id: string) {
     return this.organizations.activate(authenticated(req), id, auditContext(req));
+  }
+  @Post(':organizationId/approval')
+  @HttpCode(200)
+  @AuthRate('org-write')
+  requestApproval(@Req() req: AuthRequest, @Param('organizationId', uuid) id: string) {
+    return this.approvals.requestOrganization(authenticated(req), id, auditContext(req));
   }
   @Get(':organizationId/members')
   members(

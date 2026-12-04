@@ -29,6 +29,7 @@ let api: ChildProcess | undefined;
 let baseUrl = '';
 let startupError = '';
 let owner: Actor;
+let reviewer: Actor;
 let organizationId = '';
 let sequence = 0;
 
@@ -97,6 +98,8 @@ async function eventEmail(email: string, subject = 'Your VENTRO registration is 
 async function event(capacity: number | null, deadline?: Date) {
   const row = await db.event.create({
     data: {
+      approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
       organizationId,
       title: 'Registration event ' + ++sequence,
       description: 'A complete public event',
@@ -195,8 +198,12 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
       api!.once('exit', (code) => reject(new Error('API exited: ' + code + ' ' + startupError)));
     });
     owner = await person();
+    reviewer = await person();
+    await db.user.update({ where: { id: reviewer.id }, data: { platformRole: 'PLATFORM_ADMIN' } });
     const org = await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: 'Registration fixture',
         slug: 'registration-fixture-' + run,
         members: { create: { userId: owner.id, role: 'OWNER' } },
@@ -401,6 +408,13 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
       'post',
       'organizations/' + organizationId + '/events/' + draft.body.id + '/publish',
     ).expect(200);
+    const pending = await db.event.findUniqueOrThrow({ where: { id: draft.body.id } });
+    await call(reviewer, 'patch', 'platform/events/' + draft.body.id + '/approval', {
+      decision: 'APPROVE',
+      version: pending.approvalVersion,
+      confirmed: true,
+      reason: 'Isolated registration workflow reviewed',
+    }).expect(200);
     expect(
       (await call(undefined, 'get', 'events?category=Technology').expect(200)).body.items.map(
         (item: { id: string }) => item.id,
@@ -415,6 +429,19 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
       visibility: 'PRIVATE',
     }).expect(200);
     await call(undefined, 'get', 'events/' + saved.body.slug).expect(404);
+    // Editing visibility invalidates the previous review; approve the new private revision.
+    await call(
+      owner,
+      'post',
+      'organizations/' + organizationId + '/events/' + draft.body.id + '/publish',
+    ).expect(200);
+    const privateRevision = await db.event.findUniqueOrThrow({ where: { id: draft.body.id } });
+    await call(reviewer, 'patch', 'platform/events/' + draft.body.id + '/approval', {
+      decision: 'APPROVE',
+      version: privateRevision.approvalVersion,
+      confirmed: true,
+      reason: 'Private revision reviewed before state changes',
+    }).expect(200);
     await call(
       owner,
       'post',
@@ -564,6 +591,8 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
     }
     const other = await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: 'Other event organization',
         slug: 'engagement-other-' + run,
         members: { create: { userId: foreign.id, role: 'OWNER' } },

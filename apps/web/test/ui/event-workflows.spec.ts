@@ -2,7 +2,13 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
+import {
+  test,
+  expect,
+  request as playwrightRequest,
+  type Page,
+  type APIRequestContext,
+} from '@playwright/test';
 import type { PrismaClient } from '../../../api/src/generated/prisma/client';
 
 test.skip(
@@ -18,6 +24,8 @@ const run = 'event-ui-' + randomUUID();
 const password = 'Event workflow browser passphrase 2026';
 let db: PrismaClient & { onModuleDestroy(): Promise<void> };
 let owner: { id: string; email: string };
+let reviewer: { id: string; email: string };
+let reviewRequest: APIRequestContext;
 const organizations: Record<string, string> = {};
 const participants: Record<string, { id: string; email: string }> = {};
 const headers = () => ({ Origin: process.env.AUTH_APP_URL!, 'X-Ventro-CSRF': '1' });
@@ -40,6 +48,24 @@ test.beforeAll(async () => {
       emailVerifiedAt: new Date(),
     },
   });
+  reviewer = await db.user.create({
+    data: {
+      email: run + '-reviewer@example.test',
+      name: 'Workflow reviewer',
+      passwordHash,
+      emailVerifiedAt: new Date(),
+      platformRole: 'PLATFORM_ADMIN',
+    },
+  });
+  reviewRequest = await playwrightRequest.newContext({ baseURL: process.env.AUTH_APP_URL });
+  expect(
+    (
+      await reviewRequest.post('/api/auth/login', {
+        headers: headers(),
+        data: { email: reviewer.email, password },
+      })
+    ).status(),
+  ).toBe(200);
   for (const locale of ['en', 'ar']) {
     participants[locale] = await db.user.create({
       data: {
@@ -52,6 +78,8 @@ test.beforeAll(async () => {
     });
     const org = await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: 'Workflow ' + locale,
         slug: run + '-' + locale,
         members: { create: { userId: owner.id, role: 'OWNER' } },
@@ -61,11 +89,39 @@ test.beforeAll(async () => {
   }
 });
 test.afterAll(async () => {
+  await reviewRequest?.dispose();
   for (const id of Object.values(organizations)) await db.organization.delete({ where: { id } });
-  for (const actor of [owner, ...Object.values(participants)].filter(Boolean))
+  for (const actor of [owner, reviewer, ...Object.values(participants)].filter(Boolean))
     await db.user.delete({ where: { id: actor.id } });
   await db?.onModuleDestroy();
 });
+async function approveEvent(id: string, ownerRequest: APIRequestContext) {
+  let event = await db.event.findUniqueOrThrow({ where: { id } });
+  if (event.approvalStatus !== 'PENDING') {
+    expect(
+      (
+        await ownerRequest.post(
+          '/api/organizations/' + event.organizationId + '/events/' + id + '/publish',
+          { headers: headers(), data: {} },
+        )
+      ).status(),
+    ).toBe(200);
+    event = await db.event.findUniqueOrThrow({ where: { id } });
+  }
+  expect(
+    (
+      await reviewRequest.patch('/api/platform/events/' + id + '/approval', {
+        headers: headers(),
+        data: {
+          decision: 'APPROVE',
+          version: event.approvalVersion,
+          confirmed: true,
+          reason: 'Existing workflow fixture reviewed before publication',
+        },
+      })
+    ).status(),
+  ).toBe(200);
+}
 async function login(page: Page, locale: string, email: string, next: string) {
   await page.goto('/' + locale + '/login?next=' + encodeURIComponent(next));
   await page
@@ -201,11 +257,12 @@ for (const locale of ['en', 'ar'] as const) {
       await dialog.locator('.dash-builder-steps button').nth(3).click();
       page.once('dialog', (confirmation) => confirmation.accept());
       await dialog
-        .getByRole('button', { name: t('Publish event', 'نشر الفعالية'), exact: true })
+        .getByRole('button', { name: t('Submit for review', 'إرسال للمراجعة'), exact: true })
         .click();
       await expect(dialog.getByRole('status')).toContainText(
-        t('Event published', 'تم نشر الفعالية'),
+        t('Sent for administrator review.', 'تم الإرسال لمراجعة الإدارة.'),
       );
+      await approveEvent(draft.id, page.request);
       expect((await db.eventSpeaker.findFirstOrThrow({ where: { eventId: draft.id } })).id).toBe(
         saved.speakers[0]!.id,
       );
@@ -255,6 +312,7 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(
         page.getByRole('status').filter({ hasText: t('Form published', 'تم نشر النموذج') }),
       ).toBeVisible();
+      await approveEvent(draft.id, page.request);
       const guestContext = await browser.newContext({
         baseURL: process.env.AUTH_APP_URL,
         viewport: { width: locale === 'ar' ? 390 : 1440, height: 900 },
@@ -405,11 +463,12 @@ for (const locale of ['en', 'ar'] as const) {
         expect((await request.get('/api/events/' + draft.slug)).status()).toBe(404);
         page.once('dialog', (confirmation) => confirmation.accept());
         await dialog
-          .getByRole('button', { name: t('Publish event', 'نشر الفعالية'), exact: true })
+          .getByRole('button', { name: t('Submit for review', 'إرسال للمراجعة'), exact: true })
           .click();
         await expect(dialog.getByRole('status')).toContainText(
-          t('Event published', 'تم نشر الفعالية'),
+          t('Sent for administrator review.', 'تم الإرسال لمراجعة الإدارة.'),
         );
+        await approveEvent(draft.id, page.request);
         const accountRegistration = await db.registration.findUniqueOrThrow({
           where: { eventId_userId: { eventId: draft.id, userId: participant.id } },
           include: { ticket: true },
@@ -562,6 +621,8 @@ for (const locale of ['en', 'ar'] as const) {
     });
     const row = await db.event.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         organizationId: org,
         categoryId: category.id,
         title: 'Identity only ' + locale,

@@ -100,6 +100,8 @@ async function person(verified = true, platform = false) {
 async function organization(actor = owner) {
   return db.organization.create({
     data: {
+      approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
       name: 'Security tenant ' + ++sequence,
       slug: 'security-' + randomUUID(),
       members: {
@@ -117,6 +119,8 @@ async function event(organizationId: string) {
   });
   return db.event.create({
     data: {
+      approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
       organizationId,
       categoryId: category.id,
       title: 'Security fixture event',

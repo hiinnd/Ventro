@@ -510,6 +510,8 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
       const stale = await authService.authenticate(current.token);
       const org = await db.organization.create({
         data: {
+          approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
           name: 'Session boundary',
           slug: 'boundary-' + randomUUID(),
           members: { create: { userId: user.id, role: 'OWNER' } },
@@ -517,6 +519,8 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
       });
       const event = await db.event.create({
         data: {
+          approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
           organizationId: org.id,
           title: 'Protected event',
           slug: 'boundary-' + randomUUID(),
@@ -619,6 +623,8 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
     const stale = await service.authenticate(session.token);
     const org = await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: 'Concurrent permissions',
         slug: 'concurrency-' + randomUUID(),
         members: { create: { userId: user.id, role: 'EVENT_MANAGER' } },
@@ -626,6 +632,8 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
     });
     const event = await db.event.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         organizationId: org.id,
         title: 'Protected event',
         slug: 'concurrency-' + randomUUID(),
@@ -682,6 +690,8 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
     const second = await db.user.findUniqueOrThrow({ where: { email: await register() } });
     const firstOrg = await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: 'First test tenant',
         slug: 'first-' + run,
         members: { create: { userId: first.id, role: 'OWNER' } },
@@ -689,6 +699,8 @@ describe('authentication with isolated PostgreSQL, real Redis and SMTP/Mailpit',
     });
     const secondOrg = await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: 'Second test tenant',
         slug: 'second-' + run,
         members: { create: { userId: second.id, role: 'OWNER' } },

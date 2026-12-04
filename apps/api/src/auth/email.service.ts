@@ -127,6 +127,111 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
       },
     });
   }
+  async enqueueApproval(
+    tx: Prisma.TransactionClient,
+    user: { id: string; email: string; name: string; locale: string },
+    approval: NonNullable<EmailPayload['approval']>,
+  ) {
+    const locale = user.locale === 'ar' ? 'ar' : 'en';
+    const kind = approval.status === 'PENDING' ? 'APPROVAL_REQUESTED' : 'APPROVAL_DECIDED';
+    const dedupeKey = [
+      'approval',
+      approval.target,
+      approval.targetId,
+      approval.version,
+      approval.status,
+      user.id,
+    ].join(':');
+    const path =
+      approval.recipientRole === 'ADMIN'
+        ? '/platform'
+        : approval.target === 'ORGANIZATION'
+          ? '/organizations/' + approval.organizationId + '/settings'
+          : '/dashboard/events';
+    const actionUrl = '/' + locale + path;
+    const titles = {
+      en: {
+        PENDING: 'Review requested',
+        APPROVED: 'Review approved',
+        REJECTED: 'Review needs corrections',
+      },
+      ar: {
+        PENDING: 'طلب مراجعة جديد',
+        APPROVED: 'تمت الموافقة',
+        REJECTED: 'طلب المراجعة بحاجة إلى تعديل',
+      },
+    };
+    await tx.notification.upsert({
+      where: { dedupeKey },
+      update: {},
+      create: {
+        userId: user.id,
+        organizationId: approval.organizationId,
+        ...(approval.target === 'EVENT' ? { eventId: approval.targetId } : {}),
+        kind,
+        title: titles[locale][approval.status],
+        body: approval.title,
+        actionUrl,
+        dedupeKey,
+      },
+    });
+    return tx.emailOutbox.upsert({
+      where: { dedupeKey },
+      update: {},
+      create: {
+        userId: user.id,
+        kind,
+        dedupeKey,
+        expiresAt: new Date(Date.now() + 7 * 86400000),
+        encryptedPayload: encryptPayload(this.secret(), {
+          to: user.email,
+          locale,
+          participantName: user.name,
+          approval,
+          link: this.appUrl(locale, path),
+        }),
+      },
+    });
+  }
+
+  private async validApproval(claimed: EmailOutbox, payload: EmailPayload) {
+    const notice = payload.approval;
+    if (!notice || !claimed.userId) return false;
+    const user = await this.db.user.findFirst({
+      where: { id: claimed.userId, status: 'ACTIVE', emailVerifiedAt: { not: null } },
+      select: { platformRole: true },
+    });
+    if (!user) return false;
+    if (notice.recipientRole === 'ADMIN') {
+      if (user.platformRole !== 'PLATFORM_ADMIN' || claimed.kind !== 'APPROVAL_REQUESTED')
+        return false;
+    } else if (
+      claimed.kind !== 'APPROVAL_DECIDED' ||
+      !(await this.db.organizationMember.findFirst({
+        where: {
+          userId: claimed.userId,
+          organizationId: notice.organizationId,
+          role: 'OWNER',
+        },
+      }))
+    )
+      return false;
+    const row =
+      notice.target === 'ORGANIZATION'
+        ? await this.db.organization.findFirst({ where: { id: notice.targetId, archivedAt: null } })
+        : await this.db.event.findFirst({
+            where: {
+              id: notice.targetId,
+              organizationId: notice.organizationId,
+              status: { not: 'CANCELLED' },
+              organization: { archivedAt: null },
+            },
+          });
+    return Boolean(
+      row && row.approvalVersion === notice.version && row.approvalStatus === notice.status,
+    );
+  }
+
   async enqueueInvitation(
     tx: Prisma.TransactionClient,
     invitation: { id: string; email: string; tokenHash: string; expiresAt: Date },
@@ -269,7 +374,13 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
         ? event.status !== 'CANCELLED'
         : registration.status !== 'CONFIRMED' ||
           event.status === 'CANCELLED' ||
-          (!certificateNotice && (event.status !== 'PUBLISHED' || !ticket || ticket.revokedAt))
+          (!certificateNotice &&
+            (event.status !== 'PUBLISHED' ||
+              event.approvalStatus !== 'APPROVED' ||
+              event.organization.approvalStatus !== 'APPROVED' ||
+              event.moderationBlockedAt ||
+              !ticket ||
+              ticket.revokedAt))
     )
       return null;
     const preference = user?.notificationPreferences;
@@ -446,7 +557,7 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
     // Exclude existing intents before LIMIT so earlier events cannot starve later events.
     const events = await this.db.$queryRaw<Array<{ id: string; startsAt: Date }>>`
       SELECT e."id", e."startsAt" FROM "Event" e JOIN "Organization" o ON o."id" = e."organizationId"
-      WHERE e."status" = 'PUBLISHED' AND o."archivedAt" IS NULL AND e."startsAt" > ${now} AND e."startsAt" <= ${until}
+      WHERE e."status" = 'PUBLISHED' AND e."approvalStatus"='APPROVED' AND o."approvalStatus"='APPROVED' AND e."moderationBlockedAt" IS NULL AND o."archivedAt" IS NULL AND e."startsAt" > ${now} AND e."startsAt" <= ${until}
       AND NOT EXISTS (SELECT 1 FROM "EmailCampaign" c WHERE c."eventId" = e."id" AND c."kind" = 'EVENT_REMINDER' AND c."scheduledStart" = e."startsAt")
       ORDER BY e."startsAt", e."id" LIMIT 50`;
     for (const event of events) {
@@ -456,7 +567,7 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
         // after that lock, so a waiting discovery cannot miss its committed row.
         const current = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT e."id" FROM "Event" e JOIN "Organization" o ON o."id"=e."organizationId"
-          WHERE e."id"=${event.id}::uuid AND e."status"='PUBLISHED' AND o."archivedAt" IS NULL
+          WHERE e."id"=${event.id}::uuid AND e."status"='PUBLISHED' AND e."approvalStatus"='APPROVED' AND o."approvalStatus"='APPROVED' AND e."moderationBlockedAt" IS NULL AND o."archivedAt" IS NULL
             AND e."startsAt"=${event.startsAt} AND e."startsAt">clock_timestamp() FOR SHARE OF e`;
         if (!current.length) return;
         const [clock] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS "now"`;
@@ -642,6 +753,13 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
         decryptPayload(this.secret(), claimed.encryptedPayload),
       );
       if (!(await this.validToken(claimed))) {
+        await this.cancel(claimed);
+        return;
+      }
+      if (
+        (claimed.kind === 'APPROVAL_REQUESTED' || claimed.kind === 'APPROVAL_DECIDED') &&
+        !(await this.validApproval(claimed, payload))
+      ) {
         await this.cancel(claimed);
         return;
       }

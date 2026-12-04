@@ -86,6 +86,8 @@ test.beforeAll(async () => {
     });
     const org = await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: 'Phase 8 browser ' + locale,
         slug: run + '-' + locale,
         locale,
@@ -97,6 +99,8 @@ test.beforeAll(async () => {
     });
     const event = await db.event.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         organizationId: org.id,
         title: locale === 'ar' ? 'ورشة تحليلات الفعاليات' : 'Event analytics workshop',
         description: 'Complete persisted browser test event',

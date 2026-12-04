@@ -10,6 +10,7 @@ export default defineConfig({
       SMTP_USER: '',
       SMTP_PASSWORD: '',
       SMTP_FROM: 'no-reply@ventro.test',
+      PLATFORM_ADMIN_BOOTSTRAP_EMAIL: '',
     },
     include: ['test/**/*.integration.ts'],
     testTimeout: 60000,

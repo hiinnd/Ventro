@@ -69,7 +69,7 @@ export class NotificationsService {
           readAt: row.readAt?.toISOString() ?? null,
           emailedAt: row.emailedAt?.toISOString() ?? null,
           actionUrl:
-            /^\/(en|ar)\/(tickets|registrations|invitations|certificates\/verify\/[a-f0-9-]{36})$/.test(
+            /^\/(en|ar)\/(tickets|registrations|invitations|platform|dashboard\/events|organizations\/[a-f0-9-]{36}\/settings|certificates\/verify\/[a-f0-9-]{36})$/.test(
               row.actionUrl,
             )
               ? row.actionUrl

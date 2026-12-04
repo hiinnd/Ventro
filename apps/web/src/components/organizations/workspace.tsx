@@ -1,4 +1,5 @@
 'use client';
+import { approvalLabel } from '../../lib/organizations/approval-label';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WorkspaceLink as Link } from './workspace-link';
 import Image from 'next/image';
@@ -631,11 +632,44 @@ export function OrganizationProfile({
             <p className="workspace-muted">/{organization.slug}</p>
           </div>
           <Badge>{roleLabel(locale, organization.role)}</Badge>
+          <Badge>{approvalLabel(locale, organization.approvalStatus)}</Badge>
+          {organization.role === 'OWNER' &&
+            !['PENDING', 'APPROVED'].includes(organization.approvalStatus) && (
+              <Button
+                variant="outline"
+                disabled={action.pending}
+                onClick={() =>
+                  void action.run(
+                    async () => {
+                      await api(
+                        path + '/approval',
+                        z.object({ approvalStatus: z.string() }),
+                        'POST',
+                        {},
+                      );
+                      onChange(await api(path, organizationSchema));
+                    },
+                    t('Sent for administrator review.', 'تم الإرسال لمراجعة الإدارة.'),
+                  )
+                }
+              >
+                {t('Request approval', 'طلب الموافقة')}
+              </Button>
+            )}
+          {organization.approvalReview.reason && <p>{organization.approvalReview.reason}</p>}
         </Card>
       )}
       <Card className="workspace-panel">
         <div className="workspace-panel-heading">
           <h2>{t('Organization profile', 'ملف المؤسسة')}</h2>
+          {organization && organization.approvalStatus !== 'APPROVED' && (
+            <p className="workspace-muted">
+              {t(
+                'Save a description of at least 20 characters, a public reference website and a contact email before requesting approval. Public events require administrator approval.',
+                'احفظ وصفًا من 20 حرفًا على الأقل، ورابطًا عامًا للتعريف بالمؤسسة وبريدًا للتواصل، ثم اطلب الموافقة. نشر الفعاليات يتطلب موافقة الإدارة.',
+              )}
+            </p>
+          )}
           <p>
             {canEdit
               ? t(

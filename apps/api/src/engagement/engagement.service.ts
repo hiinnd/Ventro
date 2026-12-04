@@ -8,6 +8,7 @@ import type { AuthContext } from '../auth/auth.service';
 import { AuditService, type AuditContext } from '../auth/audit.service';
 import type { Prisma } from '../generated/prisma/client';
 import { OrganizationService } from '../organizations/organization.service';
+import { approvedPublicationWhere } from '../organizations/approval.policy';
 import {
   hasOrganizationPermission,
   type OrganizationPermission,
@@ -63,7 +64,7 @@ export class EngagementService {
   private async roomAccess(auth: AuthContext, eventId: string, tx: Prisma.TransactionClient) {
     await tx.$queryRaw`SELECT o."id" FROM "Organization" o JOIN "Event" e ON e."organizationId" = o."id" WHERE e."id" = ${eventId}::uuid FOR SHARE OF o`;
     const event = await tx.event.findFirst({
-      where: { id: eventId, status: 'PUBLISHED', organization: { archivedAt: null } },
+      where: { id: eventId, ...approvedPublicationWhere },
       select: { id: true, organizationId: true, title: true, slug: true, status: true },
     });
     if (!event) throw new NotFoundException('Event room is unavailable');
@@ -252,7 +253,10 @@ export class EngagementService {
       });
       if (!poll) throw new NotFoundException('Poll not found');
       const event = await this.organizer(auth, poll.eventId, tx, 'events:write');
-      if (action === 'launch' && event.status !== 'PUBLISHED')
+      if (
+        action === 'launch' &&
+        !(await tx.event.count({ where: { id: event.id, ...approvedPublicationWhere } }))
+      )
         throw new ConflictException('Publish the event before launching a poll');
       poll = await tx.poll.findUniqueOrThrow({
         where: { id: pollId },

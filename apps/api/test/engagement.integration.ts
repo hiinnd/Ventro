@@ -82,6 +82,8 @@ async function event(
 ) {
   return db.event.create({
     data: {
+      approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
       organizationId: organization,
       title: 'Realtime event',
       slug: 'realtime-' + randomUUID(),
@@ -248,7 +250,11 @@ describe('authorized realtime engagement across two API processes and real Postg
     second = await person();
     foreign = await person();
     const organization = await db.organization.create({
-      data: { name: 'Realtime fixture', slug: 'realtime-' + run },
+      data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+        name: 'Realtime fixture',
+        slug: 'realtime-' + run,
+      },
     });
     organizationId = organization.id;
     for (const [actor, role] of [
@@ -261,6 +267,8 @@ describe('authorized realtime engagement across two API processes and real Postg
     otherOrganizationId = (
       await db.organization.create({
         data: {
+          approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
           name: 'Other realtime fixture',
           slug: 'realtime-other-' + run,
           members: { create: { userId: foreign.id, role: 'OWNER' } },

@@ -70,6 +70,13 @@ export const environmentSchema = z
       .string()
       .regex(/^[a-fA-F0-9]{64}$/, 'Generate a 32-byte hex secret with pnpm env:init'),
     AUTH_APP_URL: origin.default('http://127.0.0.1:3000'),
+    // Operator-selected mailbox only. It receives a role only after consuming
+    // a valid, unexpired verification token; never from registration input.
+    PLATFORM_ADMIN_BOOTSTRAP_EMAIL: z.preprocess(
+      (value) =>
+        typeof value === 'string' && value.trim() ? value.trim().toLowerCase() : undefined,
+      z.email().optional(),
+    ),
     AUTH_RATE_NAMESPACE: z
       .string()
       .regex(/^[a-z0-9-]{1,60}$/)

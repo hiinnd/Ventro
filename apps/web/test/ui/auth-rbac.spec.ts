@@ -39,6 +39,8 @@ test.beforeAll(async () => {
   for (const role of ['OWNER', 'CHECK_IN_STAFF', 'PARTICIPANT'] as const) {
     const org = await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: role + ' workspace',
         slug: run + '-' + role.toLowerCase().replaceAll('_', '-'),
         members: { create: { userId: user.id, role } },

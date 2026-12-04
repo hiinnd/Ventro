@@ -11,9 +11,15 @@ import type { AuditContext } from '../auth/audit.service';
 import { AuditService } from '../auth/audit.service';
 import { EmailService } from '../auth/email.service';
 import { PrismaService } from '../database/prisma.service';
-import { EventStatus, EventVisibility, Prisma } from '../generated/prisma/client';
+import { EventVisibility, Prisma } from '../generated/prisma/client';
 import { OrganizationService } from '../organizations/organization.service';
 import { BillingService } from '../billing/billing.service';
+import { ApprovalService } from '../organizations/approval.service';
+import {
+  approvalReviewView,
+  approvedPublicationWhere,
+  invalidateEventApproval,
+} from '../organizations/approval.policy';
 import type { EventDraftDto, PublicEventQuery } from './event.dto';
 
 const include = {
@@ -25,6 +31,13 @@ const include = {
 type Row = Prisma.EventGetPayload<{ include: typeof include }>;
 const view = (event: Row) => ({
   ...event,
+  approvalReview: approvalReviewView(event),
+  approvalRequestedById: undefined,
+  approvalReviewedById: undefined,
+  approvalVersion: undefined,
+  approvalRequestedAt: undefined,
+  approvalReviewedAt: undefined,
+  approvalReason: undefined,
   category: event.category?.name ?? null,
   coverDigest: event.media[0]?.digest ?? null,
   startsAt: event.startsAt?.toISOString() ?? null,
@@ -56,6 +69,7 @@ export class EventsService {
     private readonly audit: AuditService,
     private readonly emails: EmailService,
     private readonly billing: BillingService,
+    private readonly approvals: ApprovalService,
   ) {}
   private lockEvent(tx: Prisma.TransactionClient, organizationId: string, id: string) {
     return tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${id}::uuid AND "organizationId" = ${organizationId}::uuid FOR UPDATE`;
@@ -307,6 +321,10 @@ export class EventsService {
         JSON.stringify({
           title: event.title,
           description: event.description,
+          categoryId: event.categoryId,
+          visibility: event.visibility,
+          capacity: event.capacity,
+          registrationDeadline: event.registrationDeadline,
           startsAt: event.startsAt,
           endsAt: event.endsAt,
           timezone: event.timezone,
@@ -322,8 +340,8 @@ export class EventsService {
             speakerId,
           })),
         });
-      if (saved.status === 'PUBLISHED' && attendeeDetails(saved) !== attendeeDetails(current))
-        await this.emails.enqueueCampaign(tx, id, 'EVENT_UPDATED', randomUUID());
+      if (attendeeDetails(saved) !== attendeeDetails(current))
+        await invalidateEventApproval(tx, id, auth.user.id);
       await this.audit.write(
         'EVENT_DRAFT_SAVED',
         auth.user.id,
@@ -332,7 +350,7 @@ export class EventsService {
         tx,
         organizationId,
       );
-      return view(saved);
+      return this.detail(tx, id);
     });
   }
   async transition(
@@ -353,16 +371,14 @@ export class EventsService {
       if (action === 'publish') {
         if (row.moderationBlockedAt)
           throw new ConflictException('Event blocked by platform moderation');
-        if (row.status !== 'PUBLISHED') await this.billing.assertPublish(tx, organizationId);
-        this.validatePublish(row);
-        await tx.event.update({
-          where: { id },
-          data: { status: 'PUBLISHED', publishedAt: new Date(), cancelledAt: null },
-        });
+        if (row.status !== 'PUBLISHED' && row.approvalStatus !== 'PENDING')
+          await this.billing.assertPublish(tx, organizationId);
+        await this.approvals.requestEvent(tx, auth, organizationId, id, context);
       } else if (action === 'unpublish') {
         if (row.status !== 'PUBLISHED')
           throw new ConflictException('Only published events can be unpublished');
         await tx.event.update({ where: { id }, data: { status: 'UNPUBLISHED' } });
+        await invalidateEventApproval(tx, id, auth.user.id);
       } else {
         const cancelledAt = new Date();
         await tx.event.update({
@@ -385,7 +401,7 @@ export class EventsService {
         await this.emails.enqueueCampaign(tx, id, 'EVENT_CANCELLED', 'cancel');
       }
       await this.audit.write(
-        'EVENT_' + action.toUpperCase(),
+        action === 'publish' ? 'EVENT_REVIEW_SUBMITTED' : 'EVENT_' + action.toUpperCase(),
         auth.user.id,
         context,
         { eventId: id },
@@ -529,6 +545,11 @@ export class EventsService {
       if (data.length > 700 * 1024) throw new BadRequestException('Optimized cover is too large');
       const digest = createHash('sha256').update(data).digest('hex');
       const stored = new Uint8Array(data);
+      const previous = await tx.eventMedia.findUnique({
+        where: { eventId_kind: { eventId: id, kind: 'COVER' } },
+        select: { digest: true },
+      });
+      if (previous?.digest !== digest) await invalidateEventApproval(tx, id, auth.user.id);
       await tx.eventMedia.upsert({
         where: { eventId_kind: { eventId: id, kind: 'COVER' } },
         create: { eventId: id, kind: 'COVER', data: stored, mimeType: 'image/png', digest },
@@ -549,9 +570,8 @@ export class EventsService {
     const q = query.q?.trim(),
       category = query.category?.trim();
     const where: Prisma.EventWhereInput = {
-      status: EventStatus.PUBLISHED,
+      ...approvedPublicationWhere,
       visibility: EventVisibility.PUBLIC,
-      organization: { archivedAt: null },
       ...(q
         ? {
             OR: [
@@ -572,28 +592,31 @@ export class EventsService {
       }),
       this.db.event.count({ where }),
     ]);
-    return { items: rows.map(view), total, page: query.page, pageSize: 25 };
+    return {
+      items: rows.map((row) => ({ ...view(row), approvalReview: undefined })),
+      total,
+      page: query.page,
+      pageSize: 25,
+    };
   }
   async publicDetail(slug: string) {
     const row = await this.db.event.findFirst({
       where: {
         slug,
-        status: 'PUBLISHED',
+        ...approvedPublicationWhere,
         visibility: 'PUBLIC',
-        organization: { archivedAt: null },
       },
       include,
     });
     if (!row) throw new NotFoundException('Event not found');
-    return view(row);
+    return { ...view(row), approvalReview: undefined };
   }
   async publicCover(slug: string) {
     const event = await this.db.event.findFirst({
       where: {
         slug,
-        status: 'PUBLISHED',
+        ...approvedPublicationWhere,
         visibility: 'PUBLIC',
-        organization: { archivedAt: null },
       },
       select: { media: { where: { kind: 'COVER' }, select: { data: true, mimeType: true } } },
     });

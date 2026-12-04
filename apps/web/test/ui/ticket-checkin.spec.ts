@@ -35,6 +35,8 @@ test.beforeAll(async () => {
   });
   const org = await db.organization.create({
     data: {
+      approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
       name: 'Integration QA',
       slug: run,
       members: { create: { userId: owner.id, role: 'OWNER' } },
@@ -103,6 +105,8 @@ for (const locale of ['en', 'ar'] as const) {
       });
       const first = await db.event.create({
         data: {
+          approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
           organizationId,
           title: 'Check-in ' + locale,
           slug: run + '-' + locale,
@@ -112,6 +116,8 @@ for (const locale of ['en', 'ar'] as const) {
       });
       const second = await db.event.create({
         data: {
+          approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
           organizationId,
           title: 'Other check-in ' + locale,
           slug: run + '-other-' + locale,

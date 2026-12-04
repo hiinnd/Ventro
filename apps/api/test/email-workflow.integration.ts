@@ -99,6 +99,8 @@ async function eventEmail(email: string, subject = 'Your VENTRO registration is 
 async function event(capacity: number | null, deadline?: Date) {
   const row = await db.event.create({
     data: {
+      approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
       organizationId,
       categoryId: (
         await db.eventCategory.upsert({
@@ -206,6 +208,8 @@ describe('Phase 5 transactional email, tickets and check-in with real isolated s
     owner = await person();
     const org = await db.organization.create({
       data: {
+        approvalStatus: 'APPROVED', // Previously reviewed isolated fixture; normal API creations remain unapproved.
+
         name: 'Registration fixture',
         slug: 'registration-fixture-' + run,
         members: { create: { userId: owner.id, role: 'OWNER' } },
