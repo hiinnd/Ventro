@@ -1,5 +1,18 @@
 # Project state
 
+## Current acceptance — Phase 12, 2026-12-04
+
+**External pilot/public launch: BLOCKED.** The authoritative current execution ledger, feature boundaries, exact file changes and failed attempts are in [PHASE12_FINAL_QA.md](PHASE12_FINAL_QA.md). Older phase entries below are historical, not a substitute for current acceptance.
+
+- VERIFIED: Arabic ticket PDF repair, unchanged English ticket/certificate renders,52 API +46 web unit tests,136 API integration cases, production builds, schema validation/13-migration no-drift, zero known dependency advisories, synthetic backup/restore and eight Lighthouse profiles. Current public/auth/organization/security/certificate/notification browser checks pass within the detailed ledger's scope.
+- INCOMPLETE: full production browser acceptance (isolated run63 passed/5 failed); corrected event/admin follow-up1 passed/4 failed/3 not run. Registration500, support availability and missed live publication require diagnosis. Revised event assertions were blocked by a setup connection timeout; no complete green suite is claimed.
+- INCOMPLETE: guest private certificate download without account ownership; event-specific staff assignment; mobile Performance90 target; actual paid-provider lifecycle (disabled).
+- BLOCKED: actual pilot HTTPS/hosting/ingress, SMTP/domain authentication/staging (user-deferred), monitoring/on-call, managed backup/PITR/keys, trusted production admin provisioning, privacy/legal and capacity/device acceptance.
+
+No website UI/UX, schema or migration history was changed by QA, and test mutations target only owned temporary databases. The main comparison failed for three auth/email tables (each1→0) during concurrent development;36 other table hashes and13 migrations match. Existing retention cleanup is consistent, but exact attribution is not proven; unchanged-all-records is not claimed. No deployment, real payment or live-provider AI was enabled. See [PHASE12_PRODUCTION_GATES.md](PHASE12_PRODUCTION_GATES.md).
+
+Fresh local Lighthouse: mobile Performance60–74, desktop96–99, Accessibility97–100, Best Practices100, SEO69 (intentional noindex), maximum CLS0.03349. Mobile90 and production operations remain unmet. Prior failed/interfered runs are retained, and the isolated artifact fingerprints match before/after.
+
 ## Phase 14 — optional AI assistant (2026-11-14)
 
 Implementation added alongside the existing incomplete phases; this does not mark

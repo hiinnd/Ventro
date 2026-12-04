@@ -307,6 +307,17 @@ for (const locale of ['en', 'ar'] as const) {
           include: { ticket: true, answers: { include: { formField: true } } },
         });
         expect(registration.userId).toBeNull();
+        await expect(guestPage.getByRole('heading', { level: 1 })).toHaveText(
+          t('Your registration is confirmed', 'تم تأكيد تسجيلك'),
+        );
+        const confirmationToken = new URL(confirmationUrl).searchParams.get('token');
+        expect(confirmationToken).toMatch(/^[a-f0-9]{64}$/);
+        const guestReceiptPath =
+          '/api/registrations/registrations/' +
+          registration.id +
+          '/receipt?token=' +
+          confirmationToken;
+        expect((await guestPage.request.get(guestReceiptPath)).status()).toBe(200);
         expect(registration.answers.map((a) => a.formField.key)).not.toContain('work_email');
         expect(registration.answers.find((a) => a.formField.key === 'consent')?.value).toBe(false);
         const emailedLink = await ticketLink(request, guestEmail);
@@ -508,12 +519,27 @@ for (const locale of ['en', 'ar'] as const) {
           .toBe(2);
         await guestPage.reload();
         await expect(
-          guestPage.getByRole('alert').filter({ hasText: t('revoked', 'أُلغيت') }),
+          guestPage.getByRole('heading', {
+            name: t('Ticket link unavailable', 'رابط التذكرة غير متاح'),
+            exact: true,
+          }),
         ).toBeVisible();
+        expect(
+          (
+            await guestPage.request.get(
+              '/api/registrations/guest-tickets/' +
+                registration.ticket!.id +
+                '?token=' +
+                new URL(emailedLink).searchParams.get('token'),
+            )
+          ).status(),
+        ).toBe(404);
+        // Cancellation revokes both guest ticket and confirmation capabilities.
+        expect((await guestPage.request.get(guestReceiptPath)).status()).toBe(404);
+        // Next may already have streamed HTTP200 before rendering notFound().
         await guestPage.goto(confirmationUrl);
-        await expect(guestPage.getByRole('heading', { level: 1 })).toContainText(
-          t('cancelled', 'أُلغي'),
-        );
+        await expect(guestPage.getByRole('heading', { level: 1 })).toHaveText('404');
+        await expect(guestPage.getByText(guestName, { exact: true })).not.toBeVisible();
         await accountPage.goto('/' + locale + '/registrations');
         await expect(accountPage.getByText(/CANCELLED/)).toBeVisible();
         expect(

@@ -98,3 +98,39 @@ jobs:
       - name: Stop browser-test infrastructure
         if: always()
         run: pnpm infra:down
+  production-ui:
+    name: Complete production-artifact user journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm env:init
+      - run: pnpm --filter @ventro/web exec playwright install --with-deps chromium
+      - run: pnpm infra:up
+      - run: pnpm build
+      - run: pnpm audit --prod
+      # The harness creates/migrates its own database and enables both API
+      # processes for real-time, dashboard and engagement tests. No live data.
+      - run: node scripts/verify-integrations.mjs --all-production
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: production-browser-report
+          path: |
+            playwright-report
+            test-results
+            apps/web/playwright-report
+            apps/web/test-results
+            .local/phase2/e2e-*.log
+          retention-days: 7
+      - name: Stop production-test infrastructure
+        if: always()
+        run: pnpm infra:down

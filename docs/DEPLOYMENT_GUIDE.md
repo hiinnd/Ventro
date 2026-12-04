@@ -2,16 +2,18 @@
 
 VENTRO has **not** been deployed by this phase. This guide is a controlled deployment plan, not evidence of a live service.
 
+Latest gate review: [PHASE12_PRODUCTION_GATES.md](PHASE12_PRODUCTION_GATES.md), 2026-12-04. The placeholder [production environment inventory](production.env.example) is intentionally unusable until configured through a secret manager. Local QA does not authorize deployment.
+
 ## Target topology
 
-| Component   | Deployment requirement                                                                                                                                                                            |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Next.js web | Managed Node/Next hosting with a custom HTTPS domain, server runtime support, and same-origin proxy configuration.                                                                                |
-| NestJS API  | Container or managed Node service with at least two replicas when WebSocket scaling is required. Terminate TLS at the ingress and retain sticky-session or Socket.IO-compatible scaling strategy. |
-| PostgreSQL  | Managed PostgreSQL with private networking, point-in-time recovery, encrypted backups, least-privilege application role, and alerting.                                                            |
-| Redis       | Managed Redis with TLS/authentication, persistence suitable for queue/rate-limit needs, eviction policy review, and private networking.                                                           |
-| Uploads     | Private S3-compatible object storage with server-issued upload/access policy, malware scanning decision, lifecycle policy, and no public listing.                                                 |
-| Email       | Verified production SMTP/transactional provider with DKIM, SPF, DMARC, bounce handling, and a separate staging sender. Mailpit is development-only.                                               |
+| Component    | Deployment requirement                                                                                                                                                                                                                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Next.js web  | Managed Node/Next hosting with a custom HTTPS domain, server runtime support, and same-origin proxy configuration.                                                                                                                                                                                     |
+| NestJS API   | Container or managed Node service with at least two replicas when WebSocket scaling is required. Terminate TLS at the ingress and retain sticky-session or Socket.IO-compatible scaling strategy.                                                                                                      |
+| PostgreSQL   | Managed PostgreSQL with private networking, point-in-time recovery, encrypted backups, least-privilege application role, and alerting.                                                                                                                                                                 |
+| Redis        | Managed Redis with TLS/authentication, persistence suitable for queue/rate-limit needs, eviction policy review, and private networking.                                                                                                                                                                |
+| Uploads/PDFs | Current bounded event covers and organization logos are PostgreSQL bytes; certificate PDFs are also stored in PostgreSQL. Include them in database capacity, backup and restore acceptance. Object storage is a future architecture decision, not an existing integration or mandatory new dependency. |
+| Email        | Verified production SMTP/transactional provider with DKIM, SPF, DMARC, bounce handling, and a separate staging sender. Mailpit is development-only.                                                                                                                                                    |
 
 ## Required production environment
 
@@ -35,7 +37,7 @@ Redis carries ID-only invalidations between API replicas; each replica revalidat
 
 ## Release sequence
 
-1. Build immutable web/API artifacts from a protected commit; run the Phase 15 checks in CI.
+1. Build immutable web/API artifacts from a protected commit; run the latest Phase 12 quality, integration, security and complete production-artifact browser checks in CI.
 2. Provision managed PostgreSQL, Redis, object storage, secret manager, SMTP, TLS domain, logs, and monitoring.
 3. Take and verify a pre-migration database backup.
 4. Run `pnpm db:deploy` exactly once as a release job, using the separate migration-owner database URL. Supply the restricted runtime URL to API/workers afterward; never retain the migration credential in running services.
@@ -48,7 +50,7 @@ Redis carries ID-only invalidations between API replicas; each replica revalidat
 - Roll back web/API artifacts first; do not restore a database merely to roll back code.
 - Prisma migrations must be forward-compatible. Prepare a reviewed compensating migration for every destructive schema change.
 - Restore PostgreSQL only after incident lead approval and a rehearsed point-in-time procedure. Preserve audit/security evidence before any restore.
-- Disable nonessential queues/features (AI, certificate issuance, email campaigns) through deployment configuration during an incident; preserve core authentication and health checks where safe.
+- Optional AI can be disabled with `AI_PROVIDER=disabled`. There is no general per-queue pause environment flag: do not invent one for email/certificate workers. Rehearse a controlled worker/API containment procedure that preserves pending database work, checks idempotency before resuming, and accounts for the current workers sharing the API process.
 
 ## Payment-provider requirement for Jordan
 

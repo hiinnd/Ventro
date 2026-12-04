@@ -3,19 +3,41 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fork, spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { readFileSync, openSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, openSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 mkdirSync('.local/phase2', { recursive: true });
 const req = createRequire(resolve('apps/api/package.json'));
 const { Client } = req('pg');
 const env = { ...req('dotenv').parse(readFileSync('.env')), ...process.env };
 const origin = 'http://127.0.0.1:3032';
-const realtime = process.argv.includes('--realtime');
-const testArguments = process.argv.slice(2).filter((argument) => argument !== '--realtime');
+const allProduction = process.argv.includes('--all-production');
+const realtime = process.argv.includes('--realtime') || allProduction;
+const testArguments = process.argv
+  .slice(2)
+  .filter((argument) => !['--realtime', '--all-production'].includes(argument));
+if (allProduction && testArguments.length) throw Error('Use --all-production without file filters');
+if (allProduction)
+  testArguments.push(
+    ...readdirSync('apps/web/test/ui')
+      .filter((file) => file.endsWith('.spec.ts') && file !== 'design-system.spec.ts')
+      .sort(),
+  );
+if (allProduction) {
+  env.PLAYWRIGHT_JSON_OUTPUT_NAME ??= resolve('.local/phase2/production-browser.json');
+  testArguments.push('--reporter=list,json,html');
+}
 const database = 'ventro_phase2_it_' + randomUUID().replaceAll('-', '');
 if (!/^ventro_phase2_it_[a-f0-9]{32}$/.test(database)) throw Error('Unexpected test database');
 const adminUrl = new URL(env.DATABASE_URL);
 if (env.NODE_ENV === 'production' || !['localhost', '127.0.0.1'].includes(adminUrl.hostname))
   throw Error('Local nonproduction database required');
+// Reject already occupied fixture ports before readiness can reach a foreign API.
+// Check before connecting to PostgreSQL or creating any fixture database.
+for (const port of [4040, 3032])
+  await new Promise((done, reject) => {
+    const probe = createServer();
+    probe.once('error', () => reject(Error('Dedicated QA port ' + port + ' is already in use')));
+    probe.listen(port, '127.0.0.1', () => probe.close(done));
+  });
 const admin = new Client({ connectionString: adminUrl.href });
 const children = [];
 await admin.connect();
@@ -31,6 +53,7 @@ Object.assign(env, {
   WEB_ORIGINS: origin + ',http://localhost:3032,http://127.0.0.1:3000,http://localhost:3000',
   AUTH_APP_URL: origin,
   AUTH_RATE_NAMESPACE: 'phase2-' + randomUUID().slice(0, 8),
+  ...(allProduction ? { SWAGGER_ENABLED: 'false' } : {}),
 });
 async function ready(url) {
   for (let i = 0; i < 90; i++) {
@@ -125,6 +148,17 @@ try {
     ),
   );
   await ready(origin + '/en');
+  if (allProduction)
+    execFileSync(process.execPath, [resolve('scripts/smoke.mjs')], {
+      env: {
+        ...env,
+        SMOKE_API_URL: env.API_INTERNAL_URL,
+        SMOKE_WEB_URL: origin,
+        SMOKE_SWAGGER_ENABLED: 'false',
+      },
+      stdio: 'inherit',
+      timeout: 120000,
+    });
   writeFileSync(
     '.local/phase2/playwright.config.ts',
     `import base from '../../apps/web/playwright.config';\nimport {resolve} from 'node:path';\nexport default {...base,testDir:resolve(__dirname,'../../apps/web/test/ui'),use:{...base.use,baseURL:'${origin}'},webServer:undefined};\n`,

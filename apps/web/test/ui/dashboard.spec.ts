@@ -26,16 +26,19 @@ let memberId = '';
 const route = (id: string, section = '', locale = 'en') =>
   '/' + locale + '/organizations/' + id + '/dashboard' + (section ? '/' + section : '');
 async function backend(path: string, method = 'GET', body?: object, cookie?: string) {
-  const response = await fetch('http://127.0.0.1:4000/api/v1/' + path, {
-    method,
-    headers: {
-      Origin: 'http://127.0.0.1:3000',
-      'X-Ventro-CSRF': '1',
-      'Content-Type': 'application/json',
-      ...(cookie ? { Cookie: cookie } : {}),
+  const response = await fetch(
+    (process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:4000') + '/api/v1/' + path,
+    {
+      method,
+      headers: {
+        Origin: process.env.AUTH_APP_URL ?? 'http://127.0.0.1:3000',
+        'X-Ventro-CSRF': '1',
+        'Content-Type': 'application/json',
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
     },
-    body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
-  });
+  );
   if (!response.ok) throw new Error('Fixture API ' + path + ': ' + response.status);
   return {
     data: response.status === 204 ? null : ((await response.json()) as Record<string, unknown>),

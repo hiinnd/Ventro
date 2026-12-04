@@ -1,6 +1,8 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
+import { join } from 'node:path';
 import { toBuffer } from 'qrcode';
+import { pdfParagraph } from '../common/pdf-text';
 import type { AuthContext } from '../auth/auth.service';
 import { AuditService, type AuditContext } from '../auth/audit.service';
 import { tokenHash } from '../auth/crypto';
@@ -84,6 +86,7 @@ export class TicketingService {
     revokedAt: Date | null;
     registration: {
       attendeeName: string;
+      locale: string;
       event: {
         title: string;
         startsAt: Date | null;
@@ -105,21 +108,39 @@ export class TicketingService {
       doc.on('data', (chunk: Buffer) => chunks.push(chunk));
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
+      const locale = ticket.registration.locale === 'ar' ? 'ar' : 'en';
+      doc.registerFont(
+        'VentroArabic',
+        join(__dirname, '../assets/fonts/IBMPlexSansArabic-Regular.ttf'),
+      );
+      const text = (value: string, size: number, technicalValue?: string) =>
+        pdfParagraph(doc, value, size, '#252B42', locale, technicalValue, 'left');
       doc.fillColor('#101B35').fontSize(28).text('VENTRO');
       doc.fillColor('#252B42').fontSize(12).text('Every Event. Beyond the Moment.');
-      doc.moveDown(3).fillColor('#101B35').fontSize(24).text(ticket.registration.event.title);
-      doc
-        .moveDown()
-        .fontSize(14)
-        .fillColor('#252B42')
-        .text('Attendee: ' + ticket.registration.attendeeName);
-      doc.text('Ticket ID: ' + ticket.id);
-      doc.text('Status: ' + (ticket.revokedAt ? 'REVOKED' : 'CONFIRMED'));
+      doc.moveDown(3);
+      pdfParagraph(doc, ticket.registration.event.title, 24, '#101B35', locale, undefined, 'left');
+      doc.moveDown();
+      text((locale === 'ar' ? 'المشارك: ' : 'Attendee: ') + ticket.registration.attendeeName, 14);
+      text((locale === 'ar' ? 'رقم التذكرة: ' : 'Ticket ID: ') + ticket.id, 14, ticket.id);
+      text(
+        (locale === 'ar' ? 'الحالة: ' : 'Status: ') +
+          (locale === 'ar'
+            ? ticket.revokedAt
+              ? 'ملغاة'
+              : 'مؤكدة'
+            : ticket.revokedAt
+              ? 'REVOKED'
+              : 'CONFIRMED'),
+        14,
+      );
       if (!ticket.revokedAt) doc.moveDown().image(qr, { fit: [180, 180], align: 'center' });
-      doc
-        .moveDown()
-        .fontSize(11)
-        .text('Present the QR code from your ticket page or confirmation email at check-in.');
+      doc.moveDown();
+      text(
+        locale === 'ar'
+          ? 'أبرز رمز QR من صفحة تذكرتك أو رسالة التأكيد عند الدخول إلى الفعالية.'
+          : 'Present the QR code from your ticket page or confirmation email at check-in.',
+        11,
+      );
       doc.end();
     });
   }

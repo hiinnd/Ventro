@@ -1,4 +1,20 @@
-# Phase 16 launch-readiness report
+# VENTRO launch-readiness report
+
+## Current launch decision — Phase 12, 2026-12-04
+
+**BLOCKED / NO-GO for an external controlled pilot or public launch.** No deployment or paid transactions were authorized or performed. Local implementation/tests are necessary evidence, not operating approval.
+
+Read the current [final QA ledger](PHASE12_FINAL_QA.md) and [production gates with owners/evidence](PHASE12_PRODUCTION_GATES.md). They supersede older milestone gate lists below. Notifications/analytics and administration/manual subscription foundations now have connected implementations; actual payments remain INCOMPLETE and disabled.
+
+Required first: resolve the observed registration500/support availability/live-update failures and obtain a green complete production-artifact browser run on a representative host. Current immutable-artifact result is63 passed/5 failed; the corrected event/admin follow-up is1 passed/4 failed/3 not run.136 API integration cases pass, but that does not override failed end-to-end acceptance.
+
+Other pilot gates: approved HTTPS/domain/ingress/client attribution; private managed DB/Redis/restricted runtime credentials; verified SMTP sender/DNS/staging; monitoring/on-call; encrypted backup/PITR/matching-key recovery; trusted production admin provisioning; legal/privacy/support acceptance; capacity/physical-device checks. External mail verification remains user-deferred/BLOCKED. Guest private certificate download and event-specific staff assignment need scope decisions. Fresh mobile Performance60–74 misses90 (desktop96–99; A97–100; BP100; SEO69; max CLS0.03349). Prepared CI/configuration/docs do not mean remote execution or provisioned services.
+
+Data-preservation acceptance is also INCOMPLETE: the main read-only comparison found three auth/email tables each1→0 during concurrent development.36 other table hashes and13 migrations match. Existing cleanup is consistent with the changes, but exact attribution is not established. Approve the implemented retention policy and rehearse with quiescent inputs; no reset/restore was used to manufacture equality.
+
+Order: resolve or explicitly accept product gaps → provision and verify the operational gates after approval → run protected CI and full HTTPS staging journeys → approve the controlled pilot separately. Indexing, optional AI and payments remain disabled until their independent gates are complete.
+
+## Historical Phase 16 snapshot
 
 **Status: NOT READY FOR PUBLIC LAUNCH.** No production deployment, custom domain, payment integration, or real-world access was performed or confirmed.
 

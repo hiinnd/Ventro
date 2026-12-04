@@ -1,5 +1,20 @@
 # VENTRO — final audit and integration verification
 
+## Current audit — Phase 12, 2026-12-04
+
+**Verdict: BLOCKED for an external pilot/public production launch.** Current evidence, the feature matrix, exact executed results, performance measurements and change inventory are in [PHASE12_FINAL_QA.md](PHASE12_FINAL_QA.md); the ordered remediation/release plan is [PHASE12_PRODUCTION_GATES.md](PHASE12_PRODUCTION_GATES.md). The dated Phase1–10 sections below are retained history.
+
+| Status                       | Current boundary                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VERIFIED                     | Arabic ticket PDF/rendered QR; unchanged reference renders;52 API +46 web unit tests;136 API integration cases; production builds;13 migrations/no drift; zero known dependency advisories;39-table synthetic restore/access/privacy; eight Lighthouse profiles and the explicitly passed browser cases.                                                                                  |
+| IMPLEMENTED BUT NOT VERIFIED | Revised event assertions blocked by database setup timeout; remote CI, actual devices/assistive technology and real external provider execution.                                                                                                                                                                                                                                          |
+| INCOMPLETE                   | Complete production browser acceptance: isolated63 passed/5 failed, followed by1 passed/4 failed/3 not run in revised event/admin checks. Registration500, support availability and missed live publication remain open. Guest private certificate PDF, event-specific staff assignment, mobile Performance90, real payments and production key rotation/re-encryption remain incomplete. |
+| BLOCKED                      | Actual HTTPS/domain/ingress attribution, managed DB/Redis/runtime grants and recovery, external SMTP/sender authentication/staging, monitoring/on-call, trusted production admin bootstrap, privacy/legal/support and realistic capacity/device acceptance.                                                                                                                               |
+
+The only application repair in Phase12 is unreadable Arabic ticket PDF text using the existing font/renderer. No website UI/UX, schema or migration history was changed by QA; mutations target owned fixture databases. The main read-only comparison failed for three auth/email tables (each1→0), with36 other hashes and13 migrations matching. Existing cleanup/concurrent development is consistent, not proven attribution. No main reset/restore was performed and all-record preservation is not claimed. No deployment or paid transaction was enabled. Failed browser runs remain in the ledger and must not be represented as green.
+
+Fresh Lighthouse: mobile Performance60–74, desktop96–99, Accessibility97–100, Best Practices100, SEO69 (intentional noindex) and maximum CLS0.03349. Prior Phase11 before/after/repeated measurements are finalized in [PHASE11_PERFORMANCE.md](PHASE11_PERFORMANCE.md). Source/output fingerprints verify that the isolated run's311 captured product/test files and419 artifacts remained unchanged. The separate mutable-output run is not acceptance evidence.
+
 **Audit date:** 2026-11-24 (Asia/Amman).
 
 **Reviewed revision:** `b2849e5134241e7f48fe943a550cdf5adf372bbe`.

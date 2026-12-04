@@ -82,13 +82,17 @@ const rejected = await get(api, '/api/health', {
 assert.equal(rejected.status, 403);
 assert.equal(rejected.headers.get('access-control-allow-origin'), null);
 const openapi = await get(api, '/api/openapi.json');
-assert.equal(openapi.status, 200);
-const document = await openapi.json();
-assert.ok(document.paths['/api/health']);
-assert.ok(document.paths['/api/v1/auth/login']);
-assert.ok(document.paths['/api/v1/organizations']);
-assert.ok(document.paths['/api/v1/organizations/{organizationId}/members']);
-assert.ok(document.paths['/api/v1/platform/organizations']);
+if (process.env.SMOKE_SWAGGER_ENABLED === 'false') {
+  assert.equal(openapi.status, 404, 'Production API documentation must remain disabled');
+} else {
+  assert.equal(openapi.status, 200);
+  const document = await openapi.json();
+  assert.ok(document.paths['/api/health']);
+  assert.ok(document.paths['/api/v1/auth/login']);
+  assert.ok(document.paths['/api/v1/organizations']);
+  assert.ok(document.paths['/api/v1/organizations/{organizationId}/members']);
+  assert.ok(document.paths['/api/v1/platform/organizations']);
+}
 console.log(
-  'PASS: real readiness, CORS, request IDs, versioned auth/organization OpenAPI, frontend proxy, brand manifest/icons, 18 localized public pages, metadata/OG/sitemap, protected account/organization/invitation/platform pages, and production development-route guards.',
+  'PASS: real readiness, CORS, request IDs, configured OpenAPI policy, frontend proxy, brand manifest/icons, 18 localized public pages, metadata/OG/sitemap, protected account/organization/invitation/platform pages, and production development-route guards.',
 );

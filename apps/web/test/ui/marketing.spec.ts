@@ -153,6 +153,8 @@ test('previews respond to keyboard input, event filters and dialogs work, and CT
   const preview = page.getByTestId('product-preview');
   const plan = preview.getByRole('tab', { name: 'Plan the moment' });
   await expect(plan).toBeVisible();
+  // SSR markup can be focused before React has attached keyboard handlers.
+  await expect(page.locator('.c-hero-stage')).toHaveAttribute('data-interactive', 'true');
   await plan.focus();
   await page.keyboard.press('ArrowRight');
   await expect(preview.getByRole('tab', { name: 'Welcome people' })).toHaveAttribute(

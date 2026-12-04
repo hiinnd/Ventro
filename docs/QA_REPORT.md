@@ -1,4 +1,16 @@
-# Phase 15 quality-assurance report
+# VENTRO quality-assurance report
+
+## Latest release verification — Phase 12, 2026-12-04
+
+**Verdict: BLOCKED for an external pilot; do not deploy.** Current exact results and coverage limitations supersede the historical Phase15 totals below: [PHASE12_FINAL_QA.md](PHASE12_FINAL_QA.md).
+
+VERIFIED: `pnpm check` (52 API +46 web unit tests, lint/types/production builds),136/136 API integration tests, Prisma validation/13-migration current/no-drift, zero known dependency advisories, rendered Arabic ticket/QR and unchanged PDF references, local39-table dump/restore, and eight Lighthouse profiles. Full-browser acceptance is INCOMPLETE: initial61 passed/7 failed; interfered run53 passed/9 failed/6 not run; immutable-artifact run63 passed/5 failed; corrected event/admin follow-up1 passed/4 failed/3 not run. See the ledger for timing, failure causes and remaining verification. No failed run is reported as green.
+
+Fresh Lighthouse: mobile Performance60–74, desktop96–99, Accessibility97–100, Best Practices100, SEO69, CLS maximum0.03349. These local lab measurements do not meet the mobile90 goal or establish production performance. Existing colors/content/motion remain preserved.
+
+Staging delivery, physical cameras/devices, managed infrastructure/restore, remote CI, independent security/load review and production operations are BLOCKED or unverified. Local Mailpit capture does not establish inbox delivery. UI/UX is preserved. The main read-only comparison failed: three auth/email tables each1→0 during concurrent development, with36 other hashes and13 migrations matching. Existing retention is consistent but exact attribution is not proven; no main reset/restore was performed, and all-record preservation is not claimed.
+
+## Historical Phase 15 snapshot
 
 **Audit date:** 2026-11-15 (Asia/Amman)  
 **Verdict:** **not production-ready; do not launch.**

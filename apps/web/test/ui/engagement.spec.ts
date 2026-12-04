@@ -16,13 +16,13 @@ let cookie = '';
 let organizationId = '';
 let slug = '';
 let eventId = '';
-const origin = 'http://127.0.0.1:4000/api/v1/';
+const origin = (process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:4000') + '/api/v1/';
 
 async function api(path: string, method = 'GET', body?: object) {
   const response = await fetch(origin + path, {
     method,
     headers: {
-      Origin: 'http://127.0.0.1:3000',
+      Origin: process.env.AUTH_APP_URL ?? 'http://127.0.0.1:3000',
       'X-Ventro-CSRF': '1',
       'Content-Type': 'application/json',
       ...(cookie ? { Cookie: cookie } : {}),
@@ -91,7 +91,7 @@ test.afterAll(async () => {
 test('optional AI shows disabled state and gates copying on explicit review', async ({ page }) => {
   const destination = '/en/organizations/' + organizationId + '/dashboard/events';
   await page.goto('/en/login?next=' + encodeURIComponent(destination));
-  await signIn(page, 'http://127.0.0.1:3000' + destination);
+  await signIn(page, destination);
   await expect(
     page.getByText('Assistant disabled. No AI provider is configured.', { exact: true }),
   ).toBeVisible();
@@ -140,7 +140,7 @@ test('live room, organizer controls, and presenter results render through the au
   const livePath = '/en/events/' + slug + '/live';
   await page.goto(livePath);
   await expect(page).toHaveURL(/\/en\/login\?next=/);
-  await signIn(page, 'http://127.0.0.1:3000' + livePath);
+  await signIn(page, livePath);
   await expect(
     page.getByRole('heading', { name: 'Live audience browser event', exact: true }),
   ).toBeVisible();
@@ -154,7 +154,9 @@ test('live room, organizer controls, and presenter results render through the au
   await expect(page.getByText('Which session should open?', { exact: true })).toBeVisible();
 
   await page.goto('/en/events/' + slug + '/presenter');
-  await expect(page.getByText('Live audience results', { exact: true })).toBeVisible();
-  await expect(page.getByText('Which session should open?', { exact: true })).toBeVisible();
-  await expect(page.getByText('Product vision', { exact: true })).toBeVisible();
+  // Next streaming can retain a hidden copy; assert the accessible presenter.
+  const presenter = page.getByRole('main');
+  await expect(presenter.getByText('Live audience results', { exact: true })).toBeVisible();
+  await expect(presenter.getByText('Which session should open?', { exact: true })).toBeVisible();
+  await expect(presenter.getByText('Product vision', { exact: true })).toBeVisible();
 });

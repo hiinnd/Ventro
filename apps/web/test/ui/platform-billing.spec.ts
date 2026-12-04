@@ -133,11 +133,20 @@ for (const locale of ['en', 'ar'] as const)
         ).toBeVisible();
         const main = page.locator('#workspace-main');
         const search = async (value: string) => {
+          const response = page.waitForResponse(
+            (result) =>
+              result.request().method() === 'GET' &&
+              result.url().includes('/api/platform/manage/') &&
+              new URL(result.url()).searchParams.get('q') === value,
+          );
           await main.getByLabel(t('Search', 'بحث'), { exact: true }).fill(value);
           await main.getByRole('button', { name: t('Search', 'بحث'), exact: true }).click();
+          expect((await response).status()).toBe(200);
         };
         await search(member.email);
-        await main.getByRole('button', { name: t('Review', 'مراجعة'), exact: true }).click();
+        const memberRow = main.getByRole('row').filter({ hasText: member.email });
+        await expect(memberRow).toBeVisible();
+        await memberRow.getByRole('button', { name: t('Review', 'مراجعة'), exact: true }).click();
         let dialog = page.getByRole('dialog');
         await dialog
           .getByRole('textbox', { name: t('Reason', 'السبب'), exact: true })
