@@ -1609,7 +1609,10 @@
 
 @media (max-width: 959px) {
   .marketing .c-hero-light,
-  .marketing .c-story-halo {
+  .marketing .c-story-halo,
+  .marketing .c-hero-photo > img,
+  .marketing .c-floating-ticket,
+  .marketing .c-qr-sculpture {
     animation: none;
   }
 }
@@ -1989,4 +1992,235 @@
 /* VENTRO — Accessible product scene contrast */
 html.light .marketing .c-product-scene > .c-eyebrow {
   color: #5143a8;
+}
+
+/* Restrained depth for the existing hero composition and its sample previews. */
+.marketing .c-hero-photo {
+  transform-style: preserve-3d;
+  transition: transform 650ms var(--c-ease);
+}
+.c-floating-certificate,
+.c-floating-analytics {
+  position: absolute;
+  z-index: 3;
+  border: 1px solid rgb(255 255 255 / 70%);
+  box-shadow:
+    0 24px 54px -28px rgb(7 13 30 / 60%),
+    0 2px 8px rgb(7 13 30 / 12%);
+  transform-style: preserve-3d;
+  transition: transform 650ms var(--c-ease);
+}
+.c-floating-certificate {
+  top: 3%;
+  inset-inline-start: 4%;
+  display: grid;
+  justify-items: start;
+  gap: 0.55rem;
+  width: 190px;
+  padding: 1rem;
+  overflow: hidden;
+  border-radius: 0.9rem;
+  background: #f6f7fb;
+  color: #101b35;
+  transform: rotate(4deg) translateZ(32px);
+}
+:dir(rtl) .c-floating-certificate {
+  transform: rotate(-4deg) translateZ(32px);
+}
+.c-floating-certificate::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 22%, rgb(255 255 255 / 65%) 48%, transparent 72%);
+  transform: translateX(-140%);
+  animation: c-card-glint 1.2s 700ms var(--c-ease) both;
+}
+.c-floating-certificate > span {
+  color: #5143a8;
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.c-floating-analytics > span {
+  color: var(--accent-foreground);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.c-floating-certificate > strong,
+.c-floating-analytics > strong {
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+.c-floating-certificate > small {
+  color: #59647d;
+  font-size: 0.66rem;
+}
+.c-floating-analytics {
+  right: -0.5rem;
+  bottom: 20%;
+  width: 205px;
+  padding: 1rem;
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 1rem;
+  background: var(--card);
+  color: var(--foreground);
+}
+:dir(rtl) .c-floating-analytics {
+  right: auto;
+  left: -0.5rem;
+}
+.c-floating-analytics > span,
+.c-floating-analytics > strong {
+  display: block;
+}
+.c-floating-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.35rem;
+  height: 45px;
+  margin-top: 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+.c-floating-chart > i {
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, #5ce1c6, #9b8cff);
+  transform-origin: bottom;
+  animation: c-chart-rise 700ms var(--c-ease) both;
+}
+.c-floating-chart > i:nth-child(2n) {
+  animation-delay: 80ms;
+}
+.c-floating-chart > i:nth-child(3n) {
+  animation-delay: 160ms;
+}
+@keyframes c-chart-rise {
+  from {
+    transform: scaleY(0.15);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes c-card-glint {
+  to {
+    transform: translateX(140%);
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .c-gallery-card {
+    transition:
+      transform 420ms var(--c-ease),
+      box-shadow 420ms var(--c-ease);
+  }
+  .c-gallery-card:is(:hover, :focus-visible) {
+    transform: translateY(-4px);
+    box-shadow: 0 22px 48px -26px rgb(16 27 53 / 55%);
+  }
+  .c-gallery-card:active {
+    transform: translateY(-1px) scale(0.99);
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (min-width: 1100px) {
+  .c-hero-stage[data-pointer-motion='true'] .c-hero-photo {
+    transform: rotateY(var(--pointer-x)) rotateX(var(--pointer-y));
+  }
+  .c-hero-stage[data-pointer-motion='true'] .c-floating-certificate {
+    transform: perspective(900px) rotateY(var(--pointer-x)) rotateX(var(--pointer-y)) rotate(4deg)
+      translateZ(32px);
+  }
+  :dir(rtl) .c-hero-stage[data-pointer-motion='true'] .c-floating-certificate {
+    transform: perspective(900px) rotateY(var(--pointer-x)) rotateX(var(--pointer-y)) rotate(-4deg)
+      translateZ(32px);
+  }
+  .c-hero-stage[data-pointer-motion='true'] .c-floating-analytics {
+    transform: perspective(900px) rotateY(var(--pointer-x)) rotateX(var(--pointer-y))
+      translateZ(24px);
+  }
+}
+@media (max-width: 1099px) {
+  .c-floating-certificate,
+  .c-floating-analytics {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .c-floating-certificate,
+  .c-floating-analytics,
+  .c-gallery-card,
+  .marketing .c-hero-photo {
+    animation: none !important;
+    transition: none !important;
+  }
+  .c-floating-certificate::after {
+    display: none;
+  }
+  .c-floating-chart > i {
+    animation: none;
+  }
+}
+
+/* Depth stays inside the existing product frames; controls retain their hit areas. */
+@media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
+  .marketing .c-story-scene {
+    isolation: isolate;
+    --c-stack-offset: 9px;
+  }
+  .marketing:dir(rtl) .c-story-scene {
+    --c-stack-offset: -9px;
+  }
+  .marketing .c-story-scene::before,
+  .marketing .c-story-scene::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 1px solid rgb(155 140 255 / 18%);
+    border-radius: 1.3rem;
+    background: color-mix(in srgb, var(--card) 65%, transparent);
+    pointer-events: none;
+  }
+  .marketing .c-story-scene::before {
+    transform: translate(var(--c-stack-offset), 9px) scale(0.985);
+  }
+  .marketing .c-story-scene::after {
+    transform: translate(calc(var(--c-stack-offset) * 2), 18px) scale(0.97);
+    opacity: 0.45;
+  }
+  .marketing .c-dashboard-chart > i {
+    transform-origin: bottom;
+    animation: c-chart-rise 650ms var(--c-ease) both;
+  }
+  .marketing .c-dashboard-chart > i:nth-child(2n) {
+    animation-delay: 70ms;
+  }
+  .marketing .c-dashboard-chart > i:nth-child(3n) {
+    animation-delay: 140ms;
+  }
+}
+@media (min-width: 1100px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .marketing .c-explorer-tabs .c-product-scene {
+    transition:
+      transform 450ms var(--c-ease),
+      box-shadow 450ms var(--c-ease);
+    transform-origin: center;
+  }
+  .marketing .c-explorer-tabs [role='tabpanel']:hover .c-product-scene {
+    transform: perspective(1400px) rotateX(1deg) rotateY(-1.2deg) translateY(-2px);
+    box-shadow: 0 35px 80px -35px rgb(16 27 53 / 38%);
+  }
+  .marketing:dir(rtl) .c-explorer-tabs [role='tabpanel']:hover .c-product-scene {
+    transform: perspective(1400px) rotateX(1deg) rotateY(1.2deg) translateY(-2px);
+  }
+  .marketing .c-explorer-tabs [role='tabpanel']:focus-within .c-product-scene {
+    transform: none;
+  }
+  .marketing .c-gallery-card:focus-visible .c-gallery-image {
+    transform: scale(1.025);
+  }
+  .marketing .c-hero-actions [data-slot='button']:active {
+    transform: translateY(0) scale(0.985);
+  }
 }

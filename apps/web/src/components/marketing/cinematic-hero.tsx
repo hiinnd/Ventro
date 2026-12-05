@@ -90,6 +90,21 @@ export function CinematicHero({ locale }: { locale: Locale }) {
               </div>
             </div>
           </div>
+          <div className="c-floating-certificate" aria-hidden="true">
+            <BrandLogo variant="symbol" decorative className="size-7" />
+            <span>{t('A MOMENT, REMEMBERED', 'لحظة تبقى في الذاكرة')}</span>
+            <strong>{t('Certificate preview', 'معاينة شهادة')}</strong>
+            <small>{t('Illustrative concept', 'تصوّر توضيحي')}</small>
+          </div>
+          <div className="c-floating-analytics" aria-hidden="true">
+            <span>{t('SAMPLE OVERVIEW', 'نظرة عامة توضيحية')}</span>
+            <strong>{t('A gathering in motion', 'لقاء ينبض بالحياة')}</strong>
+            <div className="c-floating-chart">
+              {[34, 52, 43, 72, 58, 86, 68, 96].map((height, index) => (
+                <i key={index} style={{ height: `${height}%` }} />
+              ))}
+            </div>
+          </div>
           <div className="c-qr-sculpture" aria-hidden="true">
             <div>
               <QrArtwork />

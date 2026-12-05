@@ -1,5 +1,88 @@
 import { expect, test } from '@playwright/test';
 import axe from 'axe-core';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+for (const locale of ['en', 'ar'] as const) {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`motion preferences and responsive depth: ${locale} / ${theme}`, async ({ page }) => {
+      test.setTimeout(120000);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.addInitScript((value) => localStorage.setItem('theme', value), theme);
+      await page.goto('/' + locale);
+      await page.evaluate(() => document.fonts.ready);
+      const stage = page.locator('.c-hero-stage');
+      await expect(stage).toHaveAttribute('data-pointer-motion', 'true');
+      await expect(stage).toBeVisible();
+      const bounds = await stage.boundingBox();
+      expect(bounds).not.toBeNull();
+      await stage.hover({ position: { x: bounds!.width * 0.75, y: bounds!.height * 0.45 } });
+      await expect
+        .poll(() =>
+          stage.evaluate((element) => parseFloat(element.style.getPropertyValue('--pointer-x'))),
+        )
+        .toBeGreaterThan(0.1);
+      const gallery = page.locator('.c-gallery-image').first();
+      await gallery.scrollIntoViewIfNeeded();
+      await expect(gallery).toHaveAttribute('data-pointer-motion', 'true');
+      await expect(gallery).toBeVisible();
+      // Hover the exposed photo itself; the caption is a separate layer.
+      // Locator.hover waits through deferred hydration and the initial reveal.
+      await gallery.hover({ position: { x: 500, y: 80 } });
+      await expect
+        .poll(() =>
+          gallery
+            .locator('div')
+            .first()
+            .evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41),
+        )
+        .toBeGreaterThan(0.1);
+
+      // A preference change while hovering must stop motion without requiring navigation.
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(stage).toHaveAttribute('data-pointer-motion', 'false');
+      await expect
+        .poll(() => stage.evaluate((element) => element.style.getPropertyValue('--pointer-x')))
+        .toBe('0deg');
+      await expect(gallery).toHaveAttribute('data-pointer-motion', 'false');
+      await expect
+        .poll(() =>
+          gallery
+            .locator('div')
+            .first()
+            .evaluate((element) =>
+              Math.abs(new DOMMatrixReadOnly(getComputedStyle(element).transform).m41),
+            ),
+        )
+        .toBeLessThan(0.01);
+      await expect(page.locator('.c-floating-chart i').first()).toHaveCSS('animation-name', 'none');
+
+      const directory = resolve('../../.local/design-only/responsive');
+      mkdirSync(directory, { recursive: true });
+      for (const width of [1440, 768, 390]) {
+        await page.setViewportSize({ width, height: 1000 });
+        if (width < 1100) {
+          await expect(page.locator('.c-floating-certificate')).toBeHidden();
+          await expect(page.locator('.c-floating-analytics')).toBeHidden();
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+        const actions = page.locator('.c-hero-actions a');
+        await expect(actions.first()).toHaveAttribute('href', '/' + locale + '/dashboard');
+        await expect(actions.last()).toHaveAttribute('href', '/' + locale + '/events');
+        expect((await actions.first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        await page
+          .locator('.c-hero')
+          .screenshot({ path: resolve(directory, `${locale}-${theme}-${width}.png`) });
+      }
+      expect(errors).toEqual([]);
+    });
+  }
+}
 
 for (const locale of ['en', 'ar'] as const) {
   for (const theme of ['light', 'dark'] as const) {

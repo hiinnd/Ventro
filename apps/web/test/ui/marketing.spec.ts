@@ -17,6 +17,11 @@ const pages = [
 const screenshots = resolve('../../.local/screenshots');
 mkdirSync(screenshots, { recursive: true });
 async function audit(page: Page) {
+  await page.evaluate(async () => {
+    const transition = document.querySelector('.ventro-page-transition');
+    if (transition)
+      await Promise.all(transition.getAnimations().map((animation) => animation.finished));
+  });
   await page.addScriptTag({ content: axe.source });
   const violations = await page.evaluate(async () =>
     (
@@ -104,6 +109,8 @@ for (const locale of ['en', 'ar'] as const) {
         await page.evaluate(() => document.fonts.ready);
         await expect(page.locator('html')).toHaveClass(new RegExp(theme));
         await expect(page.locator('.m-hero-photo img')).toBeVisible();
+        await expect(page.locator('.c-floating-certificate')).toBeVisible();
+        await expect(page.locator('.c-floating-analytics')).toBeVisible();
         await expect
           .poll(() =>
             page
@@ -117,6 +124,8 @@ for (const locale of ['en', 'ar'] as const) {
           path: resolve(screenshots, 'marketing-' + locale + '-' + theme + '-desktop.png'),
         });
         await page.setViewportSize({ width: 390, height: 844 });
+        await expect(page.locator('.c-floating-certificate')).toBeHidden();
+        await expect(page.locator('.c-floating-analytics')).toBeHidden();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
         );

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react';
 import { motion, useMotionValue, useSpring, useReducedMotion } from 'motion/react';
 
 export function GalleryImageFrame({ children }: { children: ReactNode }) {
@@ -13,21 +13,40 @@ export function GalleryImageFrame({ children }: { children: ReactNode }) {
   const moveY = useSpring(y, spring);
   const zoom = useSpring(scale, spring);
   const boundsRef = useRef<HTMLDivElement>(null);
+  const pointerMotion = useRef<MediaQueryList | null>(null);
+
+  useEffect(() => {
+    const query = window.matchMedia(
+      '(min-width: 1100px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)',
+    );
+    pointerMotion.current = query;
+    const element = boundsRef.current;
+    const update = () => {
+      element?.setAttribute('data-pointer-motion', String(query.matches));
+      if (!query.matches) {
+        x.set(0);
+        y.set(0);
+        scale.set(1);
+        moveX.jump(0);
+        moveY.jump(0);
+        zoom.jump(1);
+      }
+    };
+    update();
+    query.addEventListener('change', update);
+    return () => {
+      query.removeEventListener('change', update);
+      pointerMotion.current = null;
+    };
+  }, [x, y, scale, moveX, moveY, zoom]);
 
   function move(event: PointerEvent<HTMLDivElement>) {
-    if (
-      reduced ||
-      event.pointerType !== 'mouse' ||
-      !window.matchMedia(
-        '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)',
-      ).matches
-    )
-      return;
+    if (reduced || event.pointerType !== 'mouse' || !pointerMotion.current?.matches) return;
     const bounds = boundsRef.current?.getBoundingClientRect();
     if (!bounds?.width || !bounds.height) return;
     x.set(((event.clientX - bounds.left) / bounds.width - 0.5) * 12);
     y.set(((event.clientY - bounds.top) / bounds.height - 0.5) * 12);
-    scale.set(1.06);
+    scale.set(1.025);
   }
 
   function reset() {

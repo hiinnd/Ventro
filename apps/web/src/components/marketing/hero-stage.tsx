@@ -60,7 +60,7 @@ export function HeroStage({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const media = window.matchMedia(
-      '(prefers-reduced-motion: no-preference) and (min-width: 960px) and (hover: hover) and (pointer: fine)',
+      '(prefers-reduced-motion: no-preference) and (min-width: 1100px) and (hover: hover) and (pointer: fine)',
     );
 
     pointerMotion.current = media;
@@ -80,9 +80,16 @@ export function HeroStage({ children }: { children: ReactNode }) {
     updateMotionPreference();
 
     media.addEventListener('change', updateMotionPreference);
+    const pauseWhenHidden = () => {
+      if (document.hidden) resetImmediately();
+    };
+    document.addEventListener('visibilitychange', pauseWhenHidden);
+    window.addEventListener('blur', resetImmediately);
 
     return () => {
       media.removeEventListener('change', updateMotionPreference);
+      document.removeEventListener('visibilitychange', pauseWhenHidden);
+      window.removeEventListener('blur', resetImmediately);
 
       resetImmediately();
       pointerMotion.current = null;
@@ -105,8 +112,8 @@ export function HeroStage({ children }: { children: ReactNode }) {
     const y = Math.max(-0.5, Math.min(0.5, (event.clientY - bounds.top) / bounds.height - 0.5));
 
     target.current = {
-      x: x * 18,
-      y: y * -14,
+      x: x * 9,
+      y: y * -7,
     };
 
     startAnimation();
