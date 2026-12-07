@@ -8,8 +8,12 @@ import {
 import { PrismaService } from '../database/prisma.service';
 import { AuthService, type AuthContext } from '../auth/auth.service';
 import { AuditService, type AuditContext } from '../auth/audit.service';
+import { EmailService } from '../auth/email.service';
+import { ApprovalService } from './approval.service';
 import type { Prisma } from '../generated/prisma/client';
 import { BillingService } from '../billing/billing.service';
+import { ConfigService } from '@nestjs/config';
+import type { Environment } from '../config/environment';
 import { effectivePlan } from '../billing/billing.policy';
 import { approvalSelect, approvedPublicationWhere } from './approval.policy';
 import type {
@@ -40,6 +44,9 @@ export class PlatformService {
     private readonly auth: AuthService,
     private readonly audit: AuditService,
     private readonly billing: BillingService,
+    private readonly config: ConfigService<Environment, true>,
+    private readonly emails: EmailService,
+    private readonly approvals: ApprovalService,
   ) {}
   private admin<T>(
     auth: AuthContext,
@@ -102,6 +109,53 @@ export class PlatformService {
       return Buffer.from(media.data);
     });
   }
+  inspectEvent(auth: AuthContext, id: string) {
+    return this.admin(auth, false, async (tx) => {
+      const event = await tx.event.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          organizationId: true,
+          title: true,
+          description: true,
+          slug: true,
+          status: true,
+          visibility: true,
+          startsAt: true,
+          endsAt: true,
+          publishedAt: true,
+          capacity: true,
+          moderationBlockedAt: true,
+          moderationReason: true,
+          organization: {
+            select: { id: true, name: true, approvalStatus: true, archivedAt: true },
+          },
+          category: { select: { name: true } },
+          _count: { select: { registrations: true, reports: true } },
+        },
+      });
+      if (!event) throw new NotFoundException('Event not found');
+      const history = await tx.auditLog.findMany({
+        where: {
+          organizationId: event.organizationId,
+          action: {
+            in: [
+              'EVENT_PUBLISHED',
+              'EVENT_UPDATED',
+              'EVENT_UNPUBLISH',
+              'EVENT_CANCEL',
+              'PLATFORM_EVENT_MODERATED',
+            ],
+          },
+          metadata: { path: ['eventId'], equals: id },
+        },
+        select: { id: true, action: true, actorId: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      });
+      return { ...event, history };
+    });
+  }
   list(auth: AuthContext, resource: string, q: PlatformQuery, context: AuditContext) {
     return this.admin(auth, false, async (tx) => {
       const search = q.q ? { contains: q.q, mode: 'insensitive' as const } : undefined;
@@ -141,11 +195,26 @@ export class PlatformService {
         items = rows.map((row) => ({ ...row, effectivePlan: effectivePlan(row.subscription) }));
         total = count;
       } else if (resource === 'events') {
-        const where: Prisma.EventWhereInput = search
-          ? { OR: [{ title: search }, { slug: search }] }
-          : {};
+        const where: Prisma.EventWhereInput = {
+          ...(search ? { OR: [{ title: search }, { slug: search }] } : {}),
+          ...(q.organizationId ? { organizationId: q.organizationId } : {}),
+          ...(q.category
+            ? { category: { name: { equals: q.category, mode: 'insensitive' } } }
+            : {}),
+          ...(q.from || q.to
+            ? {
+                startsAt: {
+                  ...(q.from ? { gte: new Date(q.from) } : {}),
+                  ...(q.to ? { lte: new Date(q.to) } : {}),
+                },
+              }
+            : {}),
+          ...(q.publication ? { status: q.publication } : {}),
+          ...(q.moderation === 'BLOCKED' ? { moderationBlockedAt: { not: null } } : {}),
+          ...(q.moderation === 'UNBLOCKED' ? { moderationBlockedAt: null } : {}),
+        };
         items = await tx.event.findMany({
-          where: { ...where, approvalStatus: q.approval },
+          where,
           orderBy,
           ...paging(q),
           select: {
@@ -160,8 +229,17 @@ export class PlatformService {
             capacity: true,
             visibility: true,
             organization: {
-              select: { name: true, approvalStatus: true, contactEmail: true, website: true },
+              select: {
+                name: true,
+                approvalStatus: true,
+                contactEmail: true,
+                website: true,
+                archivedAt: true,
+              },
             },
+            category: { select: { name: true } },
+            publishedAt: true,
+            _count: { select: { registrations: true, reports: true } },
             speakers: { select: { name: true, title: true } },
             media: { where: { kind: 'COVER' }, select: { digest: true } },
             sessions: { select: { title: true, description: true, startsAt: true, endsAt: true } },
@@ -178,7 +256,7 @@ export class PlatformService {
             createdAt: true,
           },
         });
-        total = await tx.event.count({ where: { ...where, approvalStatus: q.approval } });
+        total = await tx.event.count({ where });
       } else if (resource === 'reports') {
         const where: Prisma.ContentReportWhereInput = {
           state: q.state,
@@ -188,7 +266,17 @@ export class PlatformService {
           where,
           orderBy,
           ...paging(q),
-          include: { event: { select: { title: true, slug: true, status: true } } },
+          include: {
+            event: {
+              select: {
+                title: true,
+                slug: true,
+                status: true,
+                organizationId: true,
+                organization: { select: { name: true } },
+              },
+            },
+          },
         });
         total = await tx.contentReport.count({ where });
       } else if (resource === 'support') {
@@ -290,6 +378,8 @@ export class PlatformService {
       if (!org) throw new NotFoundException('Organization not found');
       if (Boolean(org.archivedAt) === input.archived)
         return { message: 'Organization status unchanged' };
+      if (input.archived)
+        await this.approvals.suspendOrganization(tx, auth, id, input.reason, context);
       if (
         !input.archived &&
         !(await tx.organizationMember.count({
@@ -305,6 +395,30 @@ export class PlatformService {
         where: { id },
         data: { archivedAt: input.archived ? new Date() : null },
       });
+      const owners = await tx.organizationMember.findMany({
+        where: { organizationId: id, role: 'OWNER', user: { status: 'ACTIVE' } },
+        select: { userId: true, user: { select: { locale: true } } },
+      });
+      for (const owner of owners) {
+        const ar = owner.user.locale === 'ar';
+        await tx.notification.create({
+          data: {
+            userId: owner.userId,
+            organizationId: id,
+            kind: 'EVENT_UPDATED',
+            title: input.archived
+              ? ar
+                ? 'تم تعليق المؤسسة'
+                : 'Organization suspended'
+              : ar
+                ? 'تمت استعادة المؤسسة'
+                : 'Organization restored',
+            body: input.reason,
+            actionUrl: '/' + (ar ? 'ar' : 'en') + '/organizations/' + id + '/settings',
+            dedupeKey: 'organization-moderation:' + id + ':' + Date.now() + ':' + owner.userId,
+          },
+        });
+      }
       await tx.session.updateMany({
         where: { activeOrganizationId: id },
         data: { activeOrganizationId: null },
@@ -322,6 +436,9 @@ export class PlatformService {
   }
   moderate(auth: AuthContext, id: string, input: ModerationDto, context: AuditContext) {
     return this.admin(auth, true, async (tx) => {
+      const action = input.action ?? (input.blocked ? 'BLOCK' : 'CLEAR');
+      if (!input.action && input.blocked === undefined)
+        throw new BadRequestException('Choose a moderation action');
       const initial = await tx.event.findUnique({
         where: { id },
         select: { organizationId: true },
@@ -330,23 +447,98 @@ export class PlatformService {
       await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${initial.organizationId}::uuid FOR UPDATE`;
       await tx.$queryRaw`SELECT "id" FROM "Event" WHERE "id" = ${id}::uuid FOR UPDATE`;
       const event = await tx.event.findUniqueOrThrow({ where: { id } });
-      if (Boolean(event.moderationBlockedAt) === input.blocked)
+      if (
+        (action === 'CLEAR' && !event.moderationBlockedAt) ||
+        (action === 'BLOCK' && event.moderationBlockedAt) ||
+        (action === 'HIDE' && event.status === 'UNPUBLISHED' && !!event.moderationBlockedAt) ||
+        (action === 'SUSPEND' &&
+          !!event.moderationBlockedAt &&
+          !!(
+            await tx.organization.findUniqueOrThrow({
+              where: { id: initial.organizationId },
+              select: { archivedAt: true },
+            })
+          ).archivedAt) ||
+        (action === 'CANCEL' && event.status === 'CANCELLED')
+      )
         return { message: 'Moderation unchanged' };
+      if (event.status === 'CANCELLED' && action !== 'CANCEL')
+        throw new ConflictException('Cancelled events cannot be restored');
+      const blocked = action === 'HIDE' || action === 'BLOCK' || action === 'SUSPEND';
+      const now = new Date();
       await tx.event.update({
         where: { id },
         data: {
-          moderationBlockedAt: input.blocked ? new Date() : null,
-          moderationReason: input.blocked ? input.reason : '',
-          ...(input.blocked && event.status === 'PUBLISHED'
-            ? { status: 'UNPUBLISHED' as const }
-            : {}),
+          moderationBlockedAt: blocked
+            ? now
+            : action === 'CLEAR'
+              ? null
+              : event.moderationBlockedAt,
+          moderationReason: action === 'CLEAR' ? '' : input.reason,
+          ...(action === 'CANCEL'
+            ? { status: 'CANCELLED' as const, cancelledAt: now }
+            : action === 'HIDE' || blocked
+              ? { status: 'UNPUBLISHED' as const }
+              : {}),
         },
       });
+      if (action === 'SUSPEND') {
+        await this.approvals.suspendOrganization(
+          tx,
+          auth,
+          initial.organizationId,
+          input.reason,
+          context,
+        );
+        await tx.organization.update({
+          where: { id: initial.organizationId },
+          data: { archivedAt: now },
+        });
+      }
+      if (action === 'CANCEL') {
+        await tx.registration.updateMany({
+          where: { eventId: id, status: 'CONFIRMED' },
+          data: { status: 'CANCELLED' },
+        });
+        await tx.ticket.updateMany({
+          where: { registration: { eventId: id }, revokedAt: null },
+          data: {
+            revokedAt: now,
+            guestAccessHash: null,
+            guestAccessExpiresAt: null,
+            guestAccessEncrypted: null,
+          },
+        });
+        await this.emails.enqueueCampaign(tx, id, 'EVENT_CANCELLED', 'platform-moderation');
+      }
+      const owners = await tx.organizationMember.findMany({
+        where: {
+          organizationId: initial.organizationId,
+          role: 'OWNER',
+          user: { status: 'ACTIVE' },
+        },
+        select: { userId: true, user: { select: { locale: true } } },
+      });
+      for (const owner of owners) {
+        const ar = owner.user.locale === 'ar';
+        await tx.notification.create({
+          data: {
+            userId: owner.userId,
+            organizationId: initial.organizationId,
+            eventId: id,
+            kind: action === 'CANCEL' ? 'EVENT_CANCELLED' : 'EVENT_UPDATED',
+            title: ar ? 'إجراء إداري على الفعالية' : 'Event moderation action',
+            body: input.reason,
+            actionUrl: '/' + (ar ? 'ar' : 'en') + '/dashboard/events',
+            dedupeKey: 'moderation:' + id + ':' + action + ':' + now.getTime() + ':' + owner.userId,
+          },
+        });
+      }
       await this.audit.write(
         'PLATFORM_EVENT_MODERATED',
         auth.user.id,
         context,
-        { eventId: id, blocked: input.blocked, reason: input.reason },
+        { eventId: id, action, reason: input.reason },
         tx,
         initial.organizationId,
       );
@@ -355,6 +547,8 @@ export class PlatformService {
   }
   subscription(auth: AuthContext, id: string, input: SubscriptionDto, context: AuditContext) {
     return this.admin(auth, true, async (tx) => {
+      if (!this.config.get('MONETIZATION_ENABLED', { infer: true }))
+        throw new ConflictException('Paid subscriptions are unavailable during the free launch');
       await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${id}::uuid FOR UPDATE`;
       if (!(await tx.organization.findFirst({ where: { id, archivedAt: null } })))
         throw new NotFoundException('Organization not found');

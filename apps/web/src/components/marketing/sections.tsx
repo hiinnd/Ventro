@@ -6,7 +6,7 @@ import { Badge } from '@ventro/ui/core';
 import { Button } from '@ventro/ui/button';
 import { Icon } from '@ventro/ui/icon';
 import photos from '../../../public/media/manifest.json';
-import { faqItems, featureItems, plans } from '../../lib/marketing/content';
+import { faqItems, featureItems } from '../../lib/marketing/content';
 import { route, text } from '../../lib/marketing/site';
 import { MarketingIcon } from './icon';
 import { Reveal } from './reveal';
@@ -118,41 +118,20 @@ export function FeatureGrid({ locale }: { locale: Locale }) {
 export function PricingCards({ locale }: { locale: Locale }) {
   const t = (en: string, ar: string) => text(locale, en, ar);
   return (
-    <div>
-      <p className="m-pricing-disclosure">
-        {t(
-          'PROPOSED PACKAGES · No approved prices or purchase commitments. Final inclusions will be confirmed at launch.',
-          'باقات مقترحة · لا توجد أسعار معتمدة أو التزامات شراء. سنؤكد المزايا النهائية عند الإطلاق.',
-        )}
-      </p>
-      <div className="m-pricing-grid">
-        {plans(locale).map((plan, index) => (
-          <Reveal key={plan.id} delay={index * 0.06}>
-            <article className={'m-pricing-card ' + (index === 1 ? 'm-pricing-highlight' : '')}>
-              <span className="m-caption">{plan.for}</span>
-              <h3 lang="en">{plan.name}</h3>
-              <p>{plan.description}</p>
-              <div className="m-pricing-value">
-                {t('Announced at launch', 'تُعلن عند الإطلاق')}
-                <span>{t('Proposed package', 'باقة مقترحة')}</span>
-              </div>
-              <ul>
-                {plan.items.map((item) => (
-                  <li key={item}>
-                    <Icon name="check" />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-              <Button asChild variant={index === 1 ? 'default' : 'outline'} className="w-full">
-                <Link href={route(locale, 'contact') + '?intent=pricing&plan=' + plan.id}>
-                  {t('Discuss your needs', 'ناقش احتياجاتك')} ↗
-                </Link>
-              </Button>
-            </article>
-          </Reveal>
-        ))}
-      </div>
+    <div className="m-pricing-grid">
+      <article className="m-pricing-card m-pricing-highlight">
+        <h3>{t('Free events at launch', 'فعاليات مجانية عند الإطلاق')}</h3>
+        <p>
+          {t(
+            'Approved organizations can publish free events. Attendees register without payment.',
+            'يمكن للمؤسسات المعتمدة نشر فعاليات مجانية، ويسجّل الحضور دون دفع.',
+          )}
+        </p>
+        <div className="m-pricing-value">{t('Free', 'مجانًا')}</div>
+        <Button asChild className="w-full">
+          <Link href={'/' + locale + '/dashboard'}>{t('Create an event', 'أنشئ فعالية')}</Link>
+        </Button>
+      </article>
     </div>
   );
 }

@@ -17,6 +17,9 @@ for (const locale of ['en', 'ar'] as const) {
       const stage = page.locator('.c-hero-stage');
       await expect(stage).toHaveAttribute('data-pointer-motion', 'true');
       await expect(stage).toBeVisible();
+      const floatingTicket = page.locator('.c-floating-ticket');
+      await expect(floatingTicket).toHaveCSS('animation-name', 'ventro-ticket-float');
+      await expect(floatingTicket).toHaveCSS('animation-iteration-count', 'infinite');
       const bounds = await stage.boundingBox();
       expect(bounds).not.toBeNull();
       await stage.hover({ position: { x: bounds!.width * 0.75, y: bounds!.height * 0.45 } });
@@ -47,6 +50,7 @@ for (const locale of ['en', 'ar'] as const) {
       await expect
         .poll(() => stage.evaluate((element) => element.style.getPropertyValue('--pointer-x')))
         .toBe('0deg');
+      await expect(floatingTicket).toHaveCSS('animation-name', 'none');
       await expect(gallery).toHaveAttribute('data-pointer-motion', 'false');
       await expect
         .poll(() =>

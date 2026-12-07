@@ -1,5 +1,7 @@
 # Organization and event publication approvals
 
+> **Superseded policy, 2026-12-07:** current rules are in [ORGANIZATION_VERIFICATION.md](ORGANIZATION_VERIFICATION.md). There is no per-event approval queue. Unverified organizations cannot perform restricted organizer operations, including creating event drafts. The historical implementation description below is retained for audit history and is not the current specification.
+
 This change retains the existing authentication system and workspace design. Ordinary participants can register normally. Organization membership and publication approval are separate: an owner can prepare drafts while the organization is awaiting review, but cannot make an event public without administrator approval.
 
 ## Selected administrator

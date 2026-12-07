@@ -285,14 +285,14 @@ export function MarketingHome({ locale }: { locale: Locale }) {
             eyebrow={t('A considered starting point', 'نقطة بداية مدروسة')}
             title={t('A plan for the way you gather.', 'خطة تناسب طريقة لقائك.')}
             description={t(
-              'Our package structure is being shaped around different organizer needs. Pricing has not been approved or announced.',
-              'نصمّم هيكل الباقات حول احتياجات المنظمين المختلفة. لم تُعتمد الأسعار أو تُعلن بعد.',
+              'Approved organizations can publish free events. Attendees register without payment.',
+              'يمكن للمؤسسات المعتمدة نشر فعاليات مجانية، ويسجّل الحضور دون دفع.',
             )}
           />
           <PricingCards locale={locale} />
           <div className="text-center">
             <Link href={route(locale, 'pricing')} className="ui-focus m-text-link">
-              {t('Explore the proposed packages', 'استكشف الباقات المقترحة')} ↗
+              {t('See free event details', 'اطّلع على تفاصيل الفعاليات المجانية')} ↗
             </Link>
           </div>
         </div>

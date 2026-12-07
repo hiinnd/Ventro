@@ -4,7 +4,7 @@ import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import 'reflect-metadata';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { Client } from 'pg';
 import { config } from 'dotenv';
@@ -87,6 +87,12 @@ async function createOrg(actor: Actor, name?: string) {
     ...profile(name),
     slug: 'org-' + run + '-' + ++sequence,
   }).expect(201);
+  // Existing membership/settings tests exercise a previously reviewed tenant.
+  // Unverified API creation and verification boundaries have separate real-HTTP coverage.
+  await db.organization.update({
+    where: { id: result.body.id },
+    data: { approvalStatus: 'APPROVED' },
+  });
   return organizationSchema.parse(result.body);
 }
 async function tokenFromMail(address: string) {
@@ -209,6 +215,10 @@ describe('organization isolation and RBAC with isolated PostgreSQL, real Redis a
       });
     }
   }, 120000);
+  beforeEach(async () => {
+    if (db && orgId)
+      await db.organization.update({ where: { id: orgId }, data: { approvalStatus: 'APPROVED' } });
+  });
   afterAll(async () => {
     if (apiProcess && apiProcess.exitCode === null)
       await new Promise<void>((done) => {
@@ -610,6 +620,8 @@ describe('organization isolation and RBAC with isolated PostgreSQL, real Redis a
     await call(owner, 'patch', 'organizations/' + orgId + '/members/' + manager.id, {
       role: 'OWNER',
     }).expect(200);
+    // Ownership changes invalidate review. The fixture is re-reviewed before granting more access.
+    await db.organization.update({ where: { id: orgId }, data: { approvalStatus: 'APPROVED' } });
     const invite = invitationSchema.parse(
       (
         await call(manager, 'post', 'organizations/' + orgId + '/invitations', {

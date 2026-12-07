@@ -1,5 +1,10 @@
 # VENTRO quality-assurance report
 
+## Organization verification update — 2026-12-07
+
+Current business rules: [ORGANIZATION_VERIFICATION.md](ORGANIZATION_VERIFICATION.md). Exact tests, migration preservation evidence, changed files and remaining gates: [ORGANIZATION_VERIFICATION_QA.md](ORGANIZATION_VERIFICATION_QA.md). Ordinary attendees require no admin approval; restricted organizer operations require an approved organization. No per-event approval queue or paid transactions. Historical QA below does not substitute for the new verification ledger, and this update does not certify an external production launch.
+
+
 ## Latest release verification — Phase 12, 2026-12-04
 
 **Verdict: BLOCKED for an external pilot; do not deploy.** Current exact results and coverage limitations supersede the historical Phase15 totals below: [PHASE12_FINAL_QA.md](PHASE12_FINAL_QA.md).

@@ -95,30 +95,14 @@ test.afterAll(async () => {
     await db.user.delete({ where: { id: actor.id } });
   await db?.onModuleDestroy();
 });
-async function approveEvent(id: string, ownerRequest: APIRequestContext) {
-  let event = await db.event.findUniqueOrThrow({ where: { id } });
-  if (event.approvalStatus !== 'PENDING') {
-    expect(
-      (
-        await ownerRequest.post(
-          '/api/organizations/' + event.organizationId + '/events/' + id + '/publish',
-          { headers: headers(), data: {} },
-        )
-      ).status(),
-    ).toBe(200);
-    event = await db.event.findUniqueOrThrow({ where: { id } });
-  }
+async function publishEvent(id: string, ownerRequest: APIRequestContext) {
+  const event = await db.event.findUniqueOrThrow({ where: { id } });
   expect(
     (
-      await reviewRequest.patch('/api/platform/events/' + id + '/approval', {
-        headers: headers(),
-        data: {
-          decision: 'APPROVE',
-          version: event.approvalVersion,
-          confirmed: true,
-          reason: 'Existing workflow fixture reviewed before publication',
-        },
-      })
+      await ownerRequest.post(
+        '/api/organizations/' + event.organizationId + '/events/' + id + '/publish',
+        { headers: headers(), data: {} },
+      )
     ).status(),
   ).toBe(200);
 }
@@ -257,12 +241,12 @@ for (const locale of ['en', 'ar'] as const) {
       await dialog.locator('.dash-builder-steps button').nth(3).click();
       page.once('dialog', (confirmation) => confirmation.accept());
       await dialog
-        .getByRole('button', { name: t('Submit for review', 'إرسال للمراجعة'), exact: true })
+        .getByRole('button', { name: t('Publish Event', 'نشر الفعالية'), exact: true })
         .click();
       await expect(dialog.getByRole('status')).toContainText(
-        t('Sent for administrator review.', 'تم الإرسال لمراجعة الإدارة.'),
+        t('Event published.', 'تم نشر الفعالية.'),
       );
-      await approveEvent(draft.id, page.request);
+      await publishEvent(draft.id, page.request);
       expect((await db.eventSpeaker.findFirstOrThrow({ where: { eventId: draft.id } })).id).toBe(
         saved.speakers[0]!.id,
       );
@@ -312,7 +296,7 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(
         page.getByRole('status').filter({ hasText: t('Form published', 'تم نشر النموذج') }),
       ).toBeVisible();
-      await approveEvent(draft.id, page.request);
+      await publishEvent(draft.id, page.request);
       const guestContext = await browser.newContext({
         baseURL: process.env.AUTH_APP_URL,
         viewport: { width: locale === 'ar' ? 390 : 1440, height: 900 },
@@ -463,12 +447,12 @@ for (const locale of ['en', 'ar'] as const) {
         expect((await request.get('/api/events/' + draft.slug)).status()).toBe(404);
         page.once('dialog', (confirmation) => confirmation.accept());
         await dialog
-          .getByRole('button', { name: t('Submit for review', 'إرسال للمراجعة'), exact: true })
+          .getByRole('button', { name: t('Publish Event', 'نشر الفعالية'), exact: true })
           .click();
         await expect(dialog.getByRole('status')).toContainText(
-          t('Sent for administrator review.', 'تم الإرسال لمراجعة الإدارة.'),
+          t('Event published.', 'تم نشر الفعالية.'),
         );
-        await approveEvent(draft.id, page.request);
+        await publishEvent(draft.id, page.request);
         const accountRegistration = await db.registration.findUniqueOrThrow({
           where: { eventId_userId: { eventId: draft.id, userId: participant.id } },
           include: { ticket: true },

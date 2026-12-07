@@ -14,8 +14,31 @@ import {
 import { PageDto } from './organization.dto';
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 export class PlatformQuery extends PageDto {
-  @IsOptional() @IsIn(['NOT_SUBMITTED', 'PENDING', 'APPROVED', 'REJECTED', 'LEGACY']) approval?:
-    'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'LEGACY';
+  @IsOptional() @Matches(/^[a-f0-9-]{36}$/i) organizationId?: string;
+  @IsOptional() @IsString() @MaxLength(80) category?: string;
+  @IsOptional() @IsISO8601({ strict: true }) from?: string;
+  @IsOptional() @IsISO8601({ strict: true }) to?: string;
+  @IsOptional() @IsIn(['DRAFT', 'PUBLISHED', 'UNPUBLISHED', 'CANCELLED']) publication?:
+    'DRAFT' | 'PUBLISHED' | 'UNPUBLISHED' | 'CANCELLED';
+  @IsOptional() @IsIn(['ALL', 'BLOCKED', 'UNBLOCKED']) moderation?: 'ALL' | 'BLOCKED' | 'UNBLOCKED';
+  @IsOptional()
+  @IsIn([
+    'NOT_SUBMITTED',
+    'PENDING',
+    'APPROVED',
+    'REJECTED',
+    'LEGACY',
+    'INFORMATION_REQUIRED',
+    'SUSPENDED',
+  ])
+  approval?:
+    | 'NOT_SUBMITTED'
+    | 'PENDING'
+    | 'APPROVED'
+    | 'REJECTED'
+    | 'LEGACY'
+    | 'INFORMATION_REQUIRED'
+    | 'SUSPENDED';
   @IsOptional() @IsString() @MaxLength(120) q?: string;
   @IsOptional() @IsIn(['OPEN', 'IN_REVIEW', 'RESOLVED', 'DISMISSED']) state?:
     'OPEN' | 'IN_REVIEW' | 'RESOLVED' | 'DISMISSED';
@@ -30,7 +53,9 @@ export class OrganizationStatusDto extends ReasonDto {
   @IsBoolean() archived!: boolean;
 }
 export class ModerationDto extends ReasonDto {
-  @IsBoolean() blocked!: boolean;
+  @IsOptional() @IsBoolean() blocked?: boolean;
+  @IsOptional() @IsIn(['HIDE', 'BLOCK', 'SUSPEND', 'CANCEL', 'CLEAR']) action?:
+    'HIDE' | 'BLOCK' | 'SUSPEND' | 'CANCEL' | 'CLEAR';
 }
 export class SubscriptionDto extends ReasonDto {
   @IsIn(['FREE', 'PRO', 'BUSINESS']) plan!: 'FREE' | 'PRO' | 'BUSINESS';

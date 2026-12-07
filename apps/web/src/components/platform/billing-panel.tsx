@@ -6,7 +6,6 @@ import {
   copy,
   foundationRequest,
   messageSchema,
-  statusLabel,
   useFoundation,
   useFoundationAction,
 } from './foundation-client';
@@ -32,11 +31,11 @@ export function BillingPanel({
   return (
     <Card className="workspace-panel">
       <div className="workspace-panel-heading">
-        <h2>{t('Subscription and usage', 'الاشتراك والاستخدام')}</h2>
+        <h2>{t('Free launch usage', 'استخدام الإطلاق المجاني')}</h2>
         <p>
           {t(
-            'Foundation plans. Payments are disabled. History records access changes, not invoices or payments.',
-            'خطط تأسيسية. المدفوعات معطّلة. السجل يوثّق تغييرات الوصول، ولا يمثل فواتير أو مدفوعات.',
+            'Free events only. These limits protect platform resources; no payment is needed.',
+            'الفعاليات مجانية فقط. تحمي هذه الحدود موارد المنصة، ولا يلزم أي دفع.',
           )}
         </p>
       </div>
@@ -45,19 +44,8 @@ export function BillingPanel({
       {data && (
         <div className="workspace-stack">
           <p>
-            <Badge>{statusLabel(locale, data.plan)}</Badge> ·{' '}
-            {statusLabel(locale, data.subscription?.state ?? 'ACTIVE')}
+            <Badge>{t('Free launch', 'إطلاق مجاني')}</Badge>
           </p>
-          {data.subscription?.endsAt && (
-            <p>
-              {t('Grant expiry: ', 'انتهاء المنحة: ')}
-              <time dateTime={data.subscription.endsAt}>
-                {new Date(data.subscription.endsAt).toLocaleString(
-                  locale === 'ar' ? 'ar-JO' : 'en-JO',
-                )}
-              </time>
-            </p>
-          )}
           <p>
             {t('Published events: ', 'الفعاليات المنشورة: ')}
             {data.usage.publishedEvents} / {data.limits.publishedEvents} ·{' '}
@@ -68,25 +56,24 @@ export function BillingPanel({
           </p>
           <p className="workspace-muted">
             {t(
-              'Existing records remain accessible above a limit. New publishing, membership and registrations follow the effective plan. All core features remain available.',
-              'تبقى السجلات الحالية متاحة عند تجاوز الحد. يخضع النشر والعضوية والتسجيل الجديد للخطة الفعلية. جميع المزايا الأساسية متاحة.',
+              'Existing records remain accessible above a safety limit. New publishing, membership and registrations follow the free launch limits.',
+              'تبقى السجلات الحالية متاحة عند تجاوز حد الأمان. يخضع النشر والعضوية والتسجيل الجديد لحدود الإطلاق المجاني.',
             )}
           </p>
           <div className="workspace-org-grid">
-            {Object.entries(data.catalog).map(([plan, limits]) => (
-              <Card className="workspace-org-card" key={plan}>
-                <h3>{statusLabel(locale, plan)}</h3>
-                <p>
-                  {t(
-                    'Published events / members / registrations per event',
-                    'فعاليات منشورة / أعضاء / تسجيلات لكل فعالية',
-                  )}
-                </p>
-                <p>
-                  {limits.publishedEvents} / {limits.members} / {limits.registrationsPerEvent}
-                </p>
-              </Card>
-            ))}
+            <Card className="workspace-org-card">
+              <h3>{t('Free launch limits', 'حدود الإطلاق المجاني')}</h3>
+              <p>
+                {t(
+                  'Published events / members / registrations per event',
+                  'فعاليات منشورة / أعضاء / تسجيلات لكل فعالية',
+                )}
+              </p>
+              <p>
+                {data.limits.publishedEvents} / {data.limits.members} /{' '}
+                {data.limits.registrationsPerEvent}
+              </p>
+            </Card>
           </div>
           {!platform &&
             data.subscription &&
@@ -120,8 +107,8 @@ export function BillingPanel({
           {!platform && (
             <p>
               {t(
-                'Request a plan change through Support in your account. Manual grants do not charge you.',
-                'اطلب تغيير الخطة عبر الدعم في حسابك. المنح اليدوية لا تفرض رسومًا عليك.',
+                'All currently available events and registrations are free.',
+                'كل الفعاليات والتسجيلات المتاحة حاليًا مجانية.',
               )}
             </p>
           )}
@@ -133,7 +120,7 @@ export function BillingPanel({
             <div key={item.id} className="workspace-access-note">
               <div>
                 <p>
-                  {statusLabel(locale, item.plan)} · {statusLabel(locale, item.state)} ·{' '}
+                  {t('Historical access change', 'تغيير وصول سابق')} ·{' '}
                   {new Date(item.createdAt).toLocaleString(locale === 'ar' ? 'ar-JO' : 'en-JO')}
                 </p>
                 <p className="break-words">{item.reason}</p>

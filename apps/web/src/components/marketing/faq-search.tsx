@@ -28,8 +28,8 @@ export function FAQSearch({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={text(
               locale,
-              'Search pricing, languages, or the product preview…',
-              'ابحث عن الباقات أو اللغات أو معاينة المنتج…',
+              'Search free events, languages, or the product preview…',
+              'ابحث عن الفعاليات المجانية أو اللغات أو معاينة المنتج…',
             )}
           />
         </FormField>

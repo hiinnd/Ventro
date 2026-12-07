@@ -20,6 +20,10 @@ export const environmentSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     API_HOST: z.string().min(1).default('127.0.0.1'),
+    MONETIZATION_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
     BILLING_PLAN_LIMITS: z
       .string()
       .default(JSON.stringify(defaultPlanCatalog))
@@ -41,6 +45,12 @@ export const environmentSchema = z
     AI_MODEL: z.string().max(120).default(''),
     AI_DAILY_LIMIT: z.coerce.number().int().min(1).max(1000).default(20),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    ORGANIZATION_VERIFICATION_KEY: z
+      .string()
+      .regex(/^[a-fA-F0-9]{64}$/)
+      .optional(),
+    ORGANIZATION_VERIFICATION_PENDING_DAYS: z.coerce.number().int().min(1).max(365).default(180),
+    ORGANIZATION_VERIFICATION_DECISION_DAYS: z.coerce.number().int().min(1).max(365).default(90),
     DATABASE_URL: z
       .string()
       .url()

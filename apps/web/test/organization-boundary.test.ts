@@ -60,4 +60,28 @@ describe('organization proxy and redirect security boundaries', () => {
     request.headers.set('Host', 'attacker.example');
     expect(isSafeAuthMutation(request, [origin], 'multipart/form-data')).toBe(false);
   });
+  it('permits only scoped verification routes and never exposes a public document upload path', () => {
+    expect(organizationProxyTarget('organizations', [id, 'verification'], 'PATCH')).toBeDefined();
+    expect(
+      organizationProxyTarget(
+        'organizations',
+        [id, 'verification', 'documents', 'registration'],
+        'POST',
+      )?.upload,
+    ).toBe(true);
+    const download = organizationProxyTarget(
+      'organizations',
+      [id, 'verification', 'documents', id],
+      'GET',
+    );
+    expect(download && 'privateDocument' in download && download.privateDocument).toBe(true);
+    for (const [segments, method] of [
+      [[id, 'verification', 'documents', 'registration'], 'GET'],
+      [[id, 'verification', 'documents', 'passport'], 'POST'],
+      [[id, 'verification', 'documents', id], 'POST'],
+      [[id, 'verification', 'documents', '..'], 'GET'],
+      [['public', id, 'verification'], 'GET'],
+    ] as const)
+      expect(organizationProxyTarget('organizations', [...segments], method)).toBeUndefined();
+  });
 });

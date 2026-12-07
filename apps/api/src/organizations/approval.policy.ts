@@ -7,7 +7,6 @@ export const organizationPublicationWhere = {
 } satisfies Prisma.OrganizationWhereInput;
 export const approvedPublicationWhere = {
   status: 'PUBLISHED',
-  approvalStatus: { in: [...approvedStatuses] },
   moderationBlockedAt: null,
   organization: organizationPublicationWhere,
 } satisfies Prisma.EventWhereInput;
@@ -41,16 +40,14 @@ export async function invalidateOrganizationApproval(
     where: { id },
     select: { approvalStatus: true, approvalVersion: true },
   });
-  if (row.approvalStatus === 'NOT_SUBMITTED') return;
   await tx.organization.update({
     where: { id },
     data: {
-      approvalStatus: 'NOT_SUBMITTED',
+      approvalStatus: ['SUSPENDED', 'INFORMATION_REQUIRED', 'REJECTED'].includes(row.approvalStatus)
+        ? row.approvalStatus
+        : 'NOT_SUBMITTED',
       approvalVersion: { increment: 1 },
-      approvalRequestedAt: null,
-      approvalRequestedById: null,
-      approvalReviewedAt: null,
-      approvalReviewedById: null,
+      // Preserve the documented decision and reviewer, especially suspension.
     },
   });
   await tx.auditLog.create({
@@ -63,41 +60,55 @@ export async function invalidateOrganizationApproval(
   });
 }
 
-// Called only under the existing organization/event mutation locks. Approval
-// of one revision must never authorize a later participant-facing revision.
-export async function invalidateEventApproval(
+// Call only for an actual change under the organization/event mutation locks.
+// Historical approval columns are never changed by publication or content edits.
+export async function notifyPublishedEventChange(
   tx: Prisma.TransactionClient,
   id: string,
   actorId: string,
+  action: 'PUBLISHED' | 'UPDATED' = 'UPDATED',
 ) {
   const event = await tx.event.findUniqueOrThrow({
     where: { id },
-    select: { approvalStatus: true, status: true, approvalVersion: true, organizationId: true },
+    select: { status: true, title: true, organizationId: true },
   });
-  if (event.approvalStatus === 'NOT_SUBMITTED') return false;
-  await tx.event.update({
-    where: { id },
-    data: {
-      approvalStatus: 'NOT_SUBMITTED',
-      approvalVersion: { increment: 1 },
-      approvalRequestedAt: null,
-      approvalRequestedById: null,
-      approvalReviewedAt: null,
-      approvalReviewedById: null,
-      ...(event.status === 'PUBLISHED' ? { status: 'UNPUBLISHED' } : {}),
-    },
-  });
-  await tx.auditLog.create({
+  if (event.status !== 'PUBLISHED') return null;
+  const audit = await tx.auditLog.create({
     data: {
       actorId,
       organizationId: event.organizationId,
-      action: 'EVENT_APPROVAL_INVALIDATED',
-      metadata: {
-        eventId: id,
-        version: event.approvalVersion,
-        nextVersion: event.approvalVersion + 1,
-      },
+      action: 'EVENT_' + action,
+      metadata: { eventId: id },
     },
   });
-  return true;
+  const administrators = await tx.user.findMany({
+    where: { platformRole: 'PLATFORM_ADMIN', status: 'ACTIVE', emailVerifiedAt: { not: null } },
+    select: { id: true, locale: true },
+  });
+  for (const user of administrators) {
+    const ar = user.locale === 'ar';
+    const dedupeKey = 'event:' + audit.id + ':' + user.id;
+    await tx.notification.upsert({
+      where: { dedupeKey },
+      update: {},
+      create: {
+        userId: user.id,
+        organizationId: event.organizationId,
+        eventId: id,
+        kind: 'EVENT_UPDATED',
+        title:
+          action === 'PUBLISHED'
+            ? ar
+              ? 'تم نشر فعالية'
+              : 'Event published'
+            : ar
+              ? 'تم تحديث فعالية منشورة'
+              : 'Published event updated',
+        body: event.title,
+        actionUrl: '/' + (ar ? 'ar' : 'en') + '/platform',
+        dedupeKey,
+      },
+    });
+  }
+  return audit.id;
 }

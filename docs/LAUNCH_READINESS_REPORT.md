@@ -1,5 +1,10 @@
 # VENTRO launch-readiness report
 
+## Organization verification update — 2026-12-07
+
+Current business rules: [ORGANIZATION_VERIFICATION.md](ORGANIZATION_VERIFICATION.md). Exact tests, migration preservation evidence, changed files and remaining gates: [ORGANIZATION_VERIFICATION_QA.md](ORGANIZATION_VERIFICATION_QA.md). Ordinary attendees require no admin approval; restricted organizer operations require an approved organization. No per-event approval queue or paid transactions. Historical QA below does not substitute for the new verification ledger, and this update does not certify an external production launch.
+
+
 ## Current launch decision — Phase 12, 2026-12-04
 
 **BLOCKED / NO-GO for an external controlled pilot or public launch.** No deployment or paid transactions were authorized or performed. Local implementation/tests are necessary evidence, not operating approval.

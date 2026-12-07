@@ -6,6 +6,8 @@ export const approvalStatusSchema = z.enum([
   'APPROVED',
   'REJECTED',
   'LEGACY',
+  'INFORMATION_REQUIRED',
+  'SUSPENDED',
 ]);
 export type ApprovalStatus = z.infer<typeof approvalStatusSchema>;
 export const approvalReviewSchema = z.object({

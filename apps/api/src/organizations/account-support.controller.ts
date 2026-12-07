@@ -12,6 +12,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import { ConfigService } from '@nestjs/config';
+import type { Environment } from '../config/environment';
 import {
   AuthRate,
   AuthRateGuard,
@@ -38,6 +40,7 @@ export class AccountSupportController {
     private readonly orgs: OrganizationService,
     private readonly billing: BillingService,
     private readonly audit: AuditService,
+    private readonly config: ConfigService<Environment, true>,
   ) {}
   @Get('organizations/:id/billing') billingOverview(
     @Req() req: AuthRequest,
@@ -53,6 +56,8 @@ export class AccountSupportController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() body: ReasonDto,
   ) {
+    if (!this.config.get('MONETIZATION_ENABLED', { infer: true }))
+      throw new ConflictException('Subscription changes are unavailable during the free launch');
     const auth = authenticated(req);
     return this.orgs.withTenant(auth, id, 'organization:write', async (tx) => {
       const subscription = await tx.organizationSubscription.findUnique({

@@ -41,7 +41,7 @@ export function MarketingShell({
   const links = [
     ['features', t('Features', 'المزايا')],
     ['solutions', t('Solutions', 'الحلول')],
-    ['pricing', t('Pricing', 'الباقات')],
+    ['pricing', t('Free events', 'فعاليات مجانية')],
     ['about', t('About', 'عن VENTRO')],
     ['faq', t('FAQ', 'الأسئلة الشائعة')],
     ['contact', t('Contact', 'تواصل معنا')],

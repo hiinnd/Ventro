@@ -50,6 +50,7 @@ test.beforeAll(async () => {
   }
 });
 test.afterAll(async () => {
+  await db.organizationVerificationDocument.deleteMany({ where: { organizationId: { in: orgs } } });
   for (const id of orgs) await db.organization.delete({ where: { id } });
   for (const id of users) await db.user.delete({ where: { id } });
   await db?.onModuleDestroy();
@@ -64,7 +65,7 @@ async function login(page: Page, locale: string, email: string) {
 }
 for (const locale of ['en', 'ar'])
   test(
-    'organization and event administrator approval using existing pages: ' + locale,
+    'organization approval and immediate event publication using existing pages: ' + locale,
     async ({ page, browser }) => {
       test.setTimeout(180000);
       const t = (en: string, ar: string) => (locale === 'ar' ? ar : en);
@@ -93,21 +94,73 @@ for (const locale of ['en', 'ar'])
       expect(organization.approvalStatus).toBe('NOT_SUBMITTED');
       await page.goto('/' + locale + '/organizations/' + organization.id + '/settings');
       await page
+        .getByLabel(t('Legal / institutional name', 'الاسم القانوني / المؤسسي'), { exact: true })
+        .fill(name);
+      await page
+        .getByLabel(t('Country code (e.g. JO)', 'رمز البلد (مثل JO)'), { exact: true })
+        .fill('JO');
+      await page
+        .getByLabel(t('Institution registration number', 'رقم تسجيل المؤسسة'), { exact: true })
+        .fill('FIXTURE-001');
+      await page
+        .getByRole('button', {
+          name: t('Save verification details', 'حفظ بيانات التوثيق'),
+          exact: true,
+        })
+        .click();
+      await expect
+        .poll(
+          async () =>
+            (await db.organization.findUniqueOrThrow({ where: { id: organization.id } })).legalName,
+        )
+        .toBe(name);
+      const sharp = compiled('sharp');
+      const proof = await sharp({
+        create: { width: 80, height: 50, channels: 4, background: '#9b8cff' },
+      })
+        .png()
+        .toBuffer();
+      await page
+        .getByLabel(t('Choose verification evidence', 'اختر إثبات المؤسسة'), { exact: true })
+        .setInputFiles({ name: 'institution-proof.png', mimeType: 'image/png', buffer: proof });
+      await page
+        .getByRole('button', {
+          name: t('Upload private evidence', 'رفع الإثبات الخاص'),
+          exact: true,
+        })
+        .click();
+      await expect(
+        page.getByRole('link', {
+          name: t('Download private evidence', 'تنزيل الإثبات الخاص'),
+          exact: true,
+        }),
+      ).toBeVisible();
+      const evidenceLink = await page.getByRole('link', { name: t('Download private evidence', 'تنزيل الإثبات الخاص'), exact: true }).getAttribute('href');
+      const evidenceResponse = await page.request.get(evidenceLink!);
+      expect(evidenceResponse.status()).toBe(200);
+      expect(evidenceResponse.headers()['cache-control']).toBe('private, no-store');
+      expect(evidenceResponse.headers()['content-disposition']).toContain('attachment');
+      await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+      await page
         .getByRole('button', { name: t('Request approval', 'طلب الموافقة'), exact: true })
         .click();
       await expect(
-        page.getByText(t('Awaiting administrator review', 'بانتظار مراجعة الإدارة'), {
-          exact: true,
-        }),
+        page
+          .getByText(t('Awaiting administrator review', 'بانتظار مراجعة الإدارة'), {
+            exact: true,
+          })
+          .first(),
       ).toBeVisible();
       const adminContext = await browser.newContext({
         baseURL: process.env.AUTH_APP_URL,
         viewport: { width: locale === 'ar' ? 390 : 1440, height: 900 },
       });
+      await adminContext.addInitScript(value => localStorage.setItem('theme', value), locale === 'ar' ? 'dark' : 'light');
       try {
         const admin = await adminContext.newPage();
         await login(admin, locale, actors[locale]!.admin);
-        async function review(resource: 'organizations' | 'events', title: string) {
+        async function review(resource: 'organizations' | 'events', title: string, decision = t('Approve / reinstate organization', 'الموافقة على المؤسسة / إعادة تفعيلها')) {
           await admin.goto('/' + locale + '/platform');
           await admin
             .getByRole('button', {
@@ -130,7 +183,10 @@ for (const locale of ['en', 'ar'])
             .getByRole('combobox', { name: t('Review decision', 'قرار المراجعة') })
             .click();
           await admin
-            .getByRole('option', { name: t('Approve request', 'الموافقة على الطلب'), exact: true })
+            .getByRole('option', {
+              name: decision,
+              exact: true,
+            })
             .click();
           await dialog
             .getByLabel(t('Review reason', 'سبب القرار'), { exact: true })
@@ -138,8 +194,8 @@ for (const locale of ['en', 'ar'])
           await dialog
             .getByRole('checkbox', {
               name: t(
-                'I checked the organization identity and submitted details.',
-                'راجعت هوية المؤسسة والتفاصيل المقدّمة.',
+                'I reviewed the institutional details and evidence and documented this decision.',
+                'راجعت البيانات والإثباتات المؤسسية ووثّقت سبب القرار.',
               ),
             })
             .check();
@@ -151,9 +207,23 @@ for (const locale of ['en', 'ar'])
             .click();
           await expect(dialog).toBeHidden();
         }
+        await review('organizations', name, t('Request additional information', 'طلب معلومات إضافية'));
+        await page.reload();
+        await expect(page.getByText(t('Additional information required', 'مطلوب معلومات إضافية'), { exact: true }).first()).toBeVisible();
+        await expect(page.getByText('Public reference and submitted details checked', { exact: true }).first()).toBeVisible();
+        await page.getByRole('button', { name: t('Request approval', 'طلب الموافقة'), exact: true }).click();
+        await expect(page.getByText(t('Awaiting administrator review', 'بانتظار مراجعة الإدارة'), { exact: true }).first()).toBeVisible();
         await review('organizations', name);
         await page.reload();
-        await expect(page.getByText(t('Approved', 'تمت الموافقة'), { exact: true })).toBeVisible();
+        await expect(
+          page.getByText(t('Approved', 'تمت الموافقة'), { exact: true }).first(),
+        ).toBeVisible();
+        const publicPage = await adminContext.newPage();
+        await publicPage.goto('/' + locale + '/organizers/' + run + '-' + locale);
+        await expect(
+          publicPage.getByText(t('Verified organization', 'مؤسسة موثّقة'), { exact: true }),
+        ).toBeVisible();
+        await publicPage.close();
         const draftResponse = await page.request.post(
           '/api/organizations/' + organization.id + '/events',
           { headers: headers(), data: {} },
@@ -185,17 +255,20 @@ for (const locale of ['en', 'ar'])
           .click();
         page.once('dialog', (dialog) => dialog.accept());
         await page
-          .getByRole('button', { name: t('Submit for review', 'إرسال للمراجعة'), exact: true })
+          .getByRole('button', { name: t('Publish Event', 'نشر الفعالية'), exact: true })
           .click();
         await expect(page.getByRole('dialog').getByRole('status')).toContainText(
-          t('Sent for administrator review.', 'تم الإرسال لمراجعة الإدارة.'),
+          t('Event published.', 'تم نشر الفعالية.'),
         );
-        expect((await page.request.get('/api/events/' + draft.slug)).status()).toBe(404);
-        await review('events', title);
         expect((await page.request.get('/api/events/' + draft.slug)).status()).toBe(200);
         const notifications = await db.notification.findMany({
           where: { organizationId: organization.id },
         });
+        expect(
+          notifications.filter(
+            (notice) => notice.eventId === draft.id && notice.kind === 'EVENT_UPDATED',
+          ),
+        ).toHaveLength(1);
         const recipient = await db.user.findUniqueOrThrow({
           where: { email: actors[locale]!.admin },
         });
@@ -205,8 +278,14 @@ for (const locale of ['en', 'ar'])
           ),
         ).toHaveLength(2);
         expect(notifications.filter((notice) => notice.kind === 'APPROVAL_DECIDED')).toHaveLength(
-          2,
+          4,
         );
+        await review('organizations', name, t('Suspend organization', 'تعليق المؤسسة'));
+        await page.goto('/' + locale + '/organizations/' + organization.id + '/settings');
+        await expect(page.getByText(t('Suspended', 'معلّقة'), { exact: true }).first()).toBeVisible();
+        await expect(page.getByRole('button', { name: t('Request approval', 'طلب الموافقة'), exact: true })).toHaveCount(0);
+        expect((await page.request.post('/api/organizations/' + organization.id + '/events', { headers: headers(), data: {} })).status()).toBe(403);
+        expect((await page.request.get('/' + locale + '/organizers/' + run + '-' + locale)).status()).toBe(404);
       } finally {
         await adminContext.close();
       }

@@ -38,7 +38,12 @@ mkdirSync(resolve('../../.local/moderation'), { recursive: true });
 const apiLog = createWriteStream(resolve('../../.local/moderation/approvals-api.log'), {
   flags: 'a',
 });
-function call(cookie: string, method: 'get' | 'post' | 'patch', path: string, body?: object) {
+function call(
+  cookie: string,
+  method: 'get' | 'post' | 'patch' | 'delete',
+  path: string,
+  body?: object,
+) {
   const req = request(baseUrl)
     [method]('/api/v1/' + path)
     .set('Origin', origin)
@@ -142,6 +147,7 @@ describe('verified admin provisioning and publication approvals, real isolated P
       SMTP_FROM: 'no-reply@ventro.test',
       PLATFORM_ADMIN_BOOTSTRAP_EMAIL: selectedEmail,
       AI_PROVIDER: 'disabled',
+      ORGANIZATION_VERIFICATION_KEY: '17'.repeat(32),
     });
     execFileSync(
       process.execPath,
@@ -259,6 +265,28 @@ describe('verified admin provisioning and publication approvals, real isolated P
     expect(org.body.approvalStatus).toBe('NOT_SUBMITTED');
     await call(foreignCookie, 'post', orgPath() + '/approval').expect(403);
     await call(ownerCookie, 'patch', orgPath(), { approvalStatus: 'APPROVED' }).expect(400);
+    await call(ownerCookie, 'post', orgPath() + '/events').expect(403);
+    await call(ownerCookie, 'post', orgPath() + '/approval').expect(400);
+    await call(ownerCookie, 'patch', orgPath() + '/verification', {
+      organizationType: 'COMPANY',
+      legalName: 'Verified institutional fixture',
+      countryCode: 'JO',
+      registrationNumber: 'TEST-REG-001',
+      affiliation: '',
+    }).expect(200);
+    await call(ownerCookie, 'post', orgPath() + '/approval').expect(400);
+    const evidence = await sharp({
+      create: { width: 40, height: 40, channels: 4, background: '#9b8cff' },
+    })
+      .png()
+      .toBuffer();
+    await request(baseUrl)
+      .post('/api/v1/' + orgPath() + '/verification/documents/registration')
+      .set('Cookie', ownerCookie)
+      .set('Origin', origin)
+      .set('X-Ventro-CSRF', '1')
+      .attach('file', evidence, 'institution.png')
+      .expect(201);
     const submitted = await call(ownerCookie, 'post', orgPath() + '/approval').expect(200);
     const version = submitted.body.approvalReview.version as number;
     await call(ownerCookie, 'post', orgPath() + '/approval').expect(200);
@@ -279,7 +307,7 @@ describe('verified admin provisioning and publication approvals, real isolated P
     ).toBe(1);
     expect(
       await db.notification.count({ where: { organizationId, kind: 'APPROVAL_DECIDED' } }),
-    ).toBe(1);
+    ).toBe(2); // Submission confirmation to owner, then administrator decision.
     const draft = await call(ownerCookie, 'post', orgPath() + '/events').expect(201);
     eventId = draft.body.id;
     slug = draft.body.slug;
@@ -310,47 +338,47 @@ describe('verified admin provisioning and publication approvals, real isolated P
       .expect(200)
       .expect('Content-Type', /image\/png/);
     await call('', 'get', 'events/' + slug + '/cover').expect(404);
-    const pending = await call(ownerCookie, 'post', eventPath() + '/publish').expect(200);
-    expect(pending.body.status).toBe('DRAFT');
-    expect(pending.body.approvalStatus).toBe('PENDING');
-    await call('', 'get', 'events/' + slug).expect(404);
-    await call('', 'get', 'events/' + slug + '/registration-form').expect(404);
-    const reviews = await call(
-      adminCookie,
-      'get',
-      'platform/manage/events?approval=PENDING',
-    ).expect(200);
-    expect(reviews.body.items.some((row: { id: string }) => row.id === eventId)).toBe(true);
-    const results = await Promise.all([
-      decide('events', eventId, pending.body.approvalReview.version),
-      decide('events', eventId, pending.body.approvalReview.version),
+    await call(foreignCookie, 'post', eventPath() + '/publish').expect(403);
+    for (const approvalStatus of ['NOT_SUBMITTED', 'PENDING', 'REJECTED', 'LEGACY'] as const) {
+      await db.organization.update({ where: { id: organizationId }, data: { approvalStatus } });
+      await call(ownerCookie, 'post', eventPath() + '/publish').expect(403);
+    }
+    await db.organization.update({
+      where: { id: organizationId },
+      data: { approvalStatus: 'APPROVED' },
+    });
+    const foreign = await db.session.findFirstOrThrow({
+      where: { user: { email: 'foreign-' + run + '@example.test' } },
+    });
+    await db.organizationMember.create({
+      data: { organizationId, userId: foreign.userId, role: 'PARTICIPANT' },
+    });
+    await call(foreignCookie, 'post', eventPath() + '/publish').expect(403);
+    const responses = await Promise.all([
+      call(ownerCookie, 'post', eventPath() + '/publish'),
+      call(ownerCookie, 'post', eventPath() + '/publish'),
     ]);
-    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    expect(responses.map((r) => r.status)).toEqual([200, 200]);
+    expect(responses.every((r) => r.body.status === 'PUBLISHED')).toBe(true);
+    expect(responses.every((r) => r.body.approvalStatus === 'NOT_SUBMITTED')).toBe(true);
+    expect(await db.notification.count({ where: { eventId, kind: 'EVENT_UPDATED' } })).toBe(1);
+    await call('', 'get', 'events/' + slug + '/registration-form').expect(200);
+    await decide('events', eventId, 0).then((r) => expect(r.status).toBe(409));
     const published = await call('', 'get', 'events/' + slug).expect(200);
     expect(published.body.status).toBe('PUBLISHED');
     expect(published.body.approvalReview).toBeUndefined();
     expect(published.body.approvalRequestedById).toBeUndefined();
   });
 
-  it('invalidates prior approval on content/form changes and supports rejection, correction and resubmission', async () => {
-    const edited = await call(ownerCookie, 'patch', eventPath(), {
-      description: 'Changed public claims require a new review',
-    }).expect(200);
-    expect(edited.body.status).toBe('UNPUBLISHED');
+  it('keeps content and form edits published and deduplicates unchanged requests', async () => {
+    const change = { description: 'Updated published details without another event review' };
+    const edited = await call(ownerCookie, 'patch', eventPath(), change).expect(200);
+    expect(edited.body.status).toBe('PUBLISHED');
     expect(edited.body.approvalStatus).toBe('NOT_SUBMITTED');
-    await call('', 'get', 'events/' + slug).expect(404);
-    const pending = await call(ownerCookie, 'post', eventPath() + '/publish').expect(200);
-    await decide('events', eventId, pending.body.approvalReview.version, 'REJECT').then((result) =>
-      expect(result.status).toBe(200),
-    );
-    const rejected = await call(ownerCookie, 'get', eventPath()).expect(200);
-    expect(rejected.body.approvalStatus).toBe('REJECTED');
-    expect(rejected.body.approvalReview.reason).toBeTruthy();
-    const again = await call(ownerCookie, 'post', eventPath() + '/publish').expect(200);
-    await decide('events', eventId, again.body.approvalReview.version).then((result) =>
-      expect(result.status).toBe(200),
-    );
-    await call(ownerCookie, 'post', eventPath() + '/registration-form', {
+    await call(ownerCookie, 'patch', eventPath(), change).expect(200);
+    expect(await db.notification.count({ where: { eventId, kind: 'EVENT_UPDATED' } })).toBe(2);
+    await call('', 'get', 'events/' + slug).expect(200);
+    const form = {
       fields: [
         {
           key: 'consent',
@@ -359,11 +387,11 @@ describe('verified admin provisioning and publication approvals, real isolated P
           required: true,
         },
       ],
-    }).expect(201);
-    expect((await db.event.findUniqueOrThrow({ where: { id: eventId } })).approvalStatus).toBe(
-      'NOT_SUBMITTED',
-    );
-    await call('', 'get', 'events/' + slug).expect(404);
+    };
+    await call(ownerCookie, 'post', eventPath() + '/registration-form', form).expect(201);
+    await call(ownerCookie, 'post', eventPath() + '/registration-form', form).expect(201);
+    expect(await db.notification.count({ where: { eventId, kind: 'EVENT_UPDATED' } })).toBe(3);
+    await call('', 'get', 'events/' + slug).expect(200);
     const before = await db.organization.findUniqueOrThrow({ where: { id: organizationId } });
     await call(ownerCookie, 'patch', orgPath(), {
       name: before.name,
@@ -376,7 +404,43 @@ describe('verified admin provisioning and publication approvals, real isolated P
     expect(
       (await db.organization.findUniqueOrThrow({ where: { id: organizationId } })).approvalStatus,
     ).toBe('NOT_SUBMITTED');
+    await call(ownerCookie, 'post', eventPath() + '/publish').expect(403);
+  });
+  it('rejects suspended organizations and blocked or cancelled events without changing history', async () => {
+    await db.organization.update({
+      where: { id: organizationId },
+      data: {
+        approvalStatus: 'APPROVED',
+        archivedAt: new Date(),
+      },
+    });
+    await call(ownerCookie, 'post', eventPath() + '/publish').expect(403);
+    await db.organization.update({ where: { id: organizationId }, data: { archivedAt: null } });
+    await call(ownerCookie, 'patch', 'platform/events/' + eventId + '/moderation', {
+      action: 'BLOCK',
+      reason: 'Organizer cannot moderate',
+    }).expect(403);
+    await call(adminCookie, 'patch', 'platform/events/' + eventId + '/moderation', {
+      action: 'BLOCK',
+      reason: '',
+    }).expect(400);
+    await call(adminCookie, 'patch', 'platform/events/' + eventId + '/moderation', {
+      blocked: true,
+      reason: 'Publication blocked for investigation',
+    }).expect(200);
     await call(ownerCookie, 'post', eventPath() + '/publish').expect(409);
+    await call('', 'get', 'events/' + slug).expect(404);
+    await call(adminCookie, 'patch', 'platform/events/' + eventId + '/moderation', {
+      blocked: false,
+      reason: 'Investigation completed by administrator',
+    }).expect(200);
+    await call(ownerCookie, 'post', eventPath() + '/publish').expect(200);
+    await call(ownerCookie, 'post', eventPath() + '/cancel').expect(200);
+    await call(ownerCookie, 'post', eventPath() + '/publish').expect(409);
+    await db.organization.update({
+      where: { id: organizationId },
+      data: { approvalStatus: 'NOT_SUBMITTED' },
+    });
   });
   it('delivers branded current review notices through local Mailpit in English and Arabic', async () => {
     const owner = await db.organizationMember.findFirstOrThrow({
@@ -408,7 +472,7 @@ describe('verified admin provisioning and publication approvals, real isolated P
       expect(result.status).toBe(200),
     );
     await delivered(
-      ['approval', 'ORGANIZATION', organizationId, version, 'REJECTED', owner.userId].join(':'),
+      ['approval', 'ORGANIZATION', organizationId, version + 1, 'REJECTED', owner.userId].join(':'),
     );
     const ownerAccount = await db.user.findUniqueOrThrow({ where: { id: owner.userId } });
     for (const [email, direction, path] of [
@@ -434,5 +498,260 @@ describe('verified admin provisioning and publication approvals, real isolated P
       }
       expect(found).toBe(true);
     }
+  });
+
+  it('keeps evidence private, encrypted, validated and scoped to owners or live platform admins', async () => {
+    const endpoint = orgPath() + '/verification';
+    const own = await call(ownerCookie, 'get', endpoint).expect(200);
+    const docId = own.body.documents[0].id as string;
+    const download = endpoint + '/documents/' + docId;
+    expect(JSON.stringify(own.body)).not.toMatch(/encryptedData|digest|uploadedBy|token|password/);
+    const encrypted = await db.organizationVerificationDocument.findUniqueOrThrow({
+      where: { id: docId },
+    });
+    expect(encrypted.encryptedData).toBeTruthy();
+    expect(Buffer.from(encrypted.encryptedData!).subarray(0, 8)).not.toEqual(
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    );
+    await call('', 'get', download).expect(401);
+    await call(foreignCookie, 'get', endpoint).expect(403);
+    await call(foreignCookie, 'get', download).expect(403);
+    for (const role of ['EVENT_MANAGER', 'CHECK_IN_STAFF', 'PARTICIPANT'] as const) {
+      const member = await db.organizationMember.findFirstOrThrow({
+        where: { organizationId, user: { email: 'foreign-' + run + '@example.test' } },
+      });
+      await db.organizationMember.update({
+        where: { organizationId_userId: { organizationId, userId: member.userId } },
+        data: { role },
+      });
+      await call(foreignCookie, 'get', download).expect(403);
+    }
+    const downloaded = await call(ownerCookie, 'get', download).expect(200);
+    expect(downloaded.headers['cache-control']).toBe('private, no-store');
+    expect(downloaded.headers['content-disposition']).toContain('attachment');
+    expect(downloaded.headers['content-security-policy']).toContain('sandbox');
+    await call(adminCookie, 'get', download).expect(200);
+    const admin = await db.user.findUniqueOrThrow({ where: { email: selectedEmail } });
+    await db.user.update({ where: { id: admin.id }, data: { platformRole: 'USER' } });
+    await call(adminCookie, 'get', download).expect(403);
+    await db.user.update({ where: { id: admin.id }, data: { platformRole: 'PLATFORM_ADMIN' } });
+    const { tokenHash } = compiled(
+      '../dist/auth/crypto.js',
+    ) as typeof import('../dist/auth/crypto.js');
+    const session = await db.session.findUniqueOrThrow({
+      where: { tokenHash: tokenHash(adminCookie.split('=')[1]!) },
+    });
+    await db.session.update({
+      where: { id: session.id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    await call(adminCookie, 'get', download).expect(401);
+    await db.session.update({ where: { id: session.id }, data: { expiresAt: session.expiresAt } });
+    await call(adminCookie, 'delete', download).expect(403); // Administration can review, not rewrite owner evidence.
+    await call(
+      ownerCookie,
+      'get',
+      'organizations/' + randomUUID() + '/verification/documents/' + docId,
+    ).expect(403);
+    for (const [name, data, contentType] of [
+      ['fake.png', Buffer.from('<html><script>alert(1)</script></html>'), 'image/png'],
+      ['vector.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/svg+xml'],
+      ['document.pdf', Buffer.from('%PDF-1.4'), 'application/pdf'],
+    ] as const) {
+      await request(baseUrl)
+        .post('/api/v1/' + endpoint + '/documents/registration')
+        .set('Cookie', ownerCookie)
+        .set('Origin', origin)
+        .set('X-Ventro-CSRF', '1')
+        .attach('file', data, { filename: name, contentType })
+        .expect(400);
+    }
+    await request(baseUrl)
+      .post('/api/v1/' + endpoint + '/documents/registration')
+      .set('Cookie', ownerCookie)
+      .set('Origin', 'https://foreign.example.test')
+      .set('X-Ventro-CSRF', '1')
+      .attach('file', Buffer.from('invalid'), 'fake.png')
+      .expect(403);
+    await request(baseUrl)
+      .post('/api/v1/' + endpoint + '/documents/registration')
+      .set('Cookie', ownerCookie)
+      .set('Origin', origin)
+      .set('X-Ventro-CSRF', '1')
+      .attach('file', Buffer.alloc(2097153), 'oversize.png')
+      .expect(413);
+    expect(
+      await db.auditLog.count({
+        where: { organizationId, action: 'ORGANIZATION_VERIFICATION_EVIDENCE_ACCESSED' },
+      }),
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it('uses type-specific evidence and supports information requests, resubmission and versioned decisions', async () => {
+    await call(ownerCookie, 'patch', orgPath() + '/verification', {
+      organizationType: 'EDUCATIONAL_INSTITUTION',
+      legalName: 'Institutional verification fixture',
+      countryCode: 'JO',
+      registrationNumber: '',
+      affiliation: 'Authorized by the fixture institution',
+    }).expect(200);
+    await call(ownerCookie, 'post', orgPath() + '/approval').expect(400); // Registration document cannot substitute for institutional affiliation.
+    const png = await sharp({
+      create: { width: 48, height: 24, channels: 4, background: '#5ce1c6' },
+    })
+      .png()
+      .toBuffer();
+    const uploaded = await request(baseUrl)
+      .post('/api/v1/' + orgPath() + '/verification/documents/affiliation')
+      .set('Cookie', ownerCookie)
+      .set('Origin', origin)
+      .set('X-Ventro-CSRF', '1')
+      .attach('file', png, 'affiliation.png')
+      .expect(201);
+    const duplicate = await request(baseUrl)
+      .post('/api/v1/' + orgPath() + '/verification/documents/affiliation')
+      .set('Cookie', ownerCookie)
+      .set('Origin', origin)
+      .set('X-Ventro-CSRF', '1')
+      .attach('file', png, 'duplicate.png')
+      .expect(201);
+    expect(duplicate.body.approvalReview.version).toBe(uploaded.body.approvalReview.version);
+    const submission = await call(ownerCookie, 'post', orgPath() + '/approval').expect(200);
+    const version = submission.body.approvalReview.version as number;
+    await call(adminCookie, 'patch', 'platform/organizations/' + organizationId + '/approval', {
+      decision: 'REQUEST_INFORMATION',
+      version,
+      confirmed: true,
+      reason: '',
+    }).expect(400);
+    await decide('organizations', organizationId, version, 'REQUEST_INFORMATION').then((r) =>
+      expect(r.status).toBe(200),
+    );
+    const status = await call(ownerCookie, 'get', orgPath()).expect(200);
+    expect(status.body.approvalStatus).toBe('INFORMATION_REQUIRED');
+    expect(status.body.approvalReview.reason).toBeTruthy();
+    await call(ownerCookie, 'post', orgPath() + '/events').expect(403);
+    await decide('organizations', organizationId, version).then((r) => expect(r.status).toBe(409));
+    const resubmission = await call(ownerCookie, 'post', orgPath() + '/approval').expect(200);
+    const responses = await Promise.all([
+      decide('organizations', organizationId, resubmission.body.approvalReview.version),
+      decide('organizations', organizationId, resubmission.body.approvalReview.version, 'REJECT'),
+    ]);
+    expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
+    // A separate fresh submission makes the final approved state deterministic.
+    const current = await db.organization.findUniqueOrThrow({ where: { id: organizationId } });
+    if (current.approvalStatus !== 'APPROVED') {
+      const submitted = await call(ownerCookie, 'post', orgPath() + '/approval').expect(200);
+      await decide('organizations', organizationId, submitted.body.approvalReview.version).then(
+        (r) => expect(r.status).toBe(200),
+      );
+    }
+    const publicProfile = await call('', 'get', 'public/organizations/review-' + run).expect(200);
+    expect(publicProfile.body.verified).toBe(true);
+    expect(Object.keys(publicProfile.body).sort()).toEqual([
+      'description',
+      'id',
+      'name',
+      'slug',
+      'verified',
+      'website',
+    ]);
+  });
+
+  it('blocks every nonapproved status and prevents owner edits or resubmissions from clearing suspension', async () => {
+    const before = await db.organization.findUniqueOrThrow({ where: { id: organizationId } });
+    await decide('organizations', organizationId, before.approvalVersion, 'SUSPEND').then((r) =>
+      expect(r.status).toBe(200),
+    );
+    for (const state of [
+      'NOT_SUBMITTED',
+      'PENDING',
+      'REJECTED',
+      'LEGACY',
+      'INFORMATION_REQUIRED',
+      'SUSPENDED',
+    ] as const) {
+      await db.organization.update({
+        where: { id: organizationId },
+        data: { approvalStatus: state },
+      });
+      await call(ownerCookie, 'post', orgPath() + '/events').expect(403);
+      await call(ownerCookie, 'get', orgPath() + '/events').expect(403);
+      await call(ownerCookie, 'get', orgPath() + '/dashboard/analytics').expect(403);
+      await call(ownerCookie, 'get', orgPath() + '/billing').expect(403);
+      await call(ownerCookie, 'get', eventPath() + '/registrations').expect(403);
+      if (state === 'SUSPENDED')
+        await call(ownerCookie, 'post', orgPath() + '/invitations', {
+          email: 'pending@example.test',
+          role: 'EVENT_MANAGER',
+        }).expect(403);
+      await call('', 'get', 'public/organizations/review-' + run).expect(404);
+    }
+    await call(ownerCookie, 'post', orgPath() + '/approval').expect(403);
+    const changed = await call(ownerCookie, 'patch', orgPath(), {
+      name: before.name,
+      description: before.description,
+      website: 'https://suspended.example.test',
+      contactEmail: before.contactEmail,
+      timezone: before.timezone,
+      locale: before.locale,
+    }).expect(200);
+    expect(changed.body.approvalStatus).toBe('SUSPENDED');
+    expect(changed.body.approvalReview.reason).toBeTruthy();
+    await call(ownerCookie, 'patch', orgPath() + '/verification', {
+      organizationType: 'EDUCATIONAL_INSTITUTION',
+      legalName: 'Changed suspended legal identity',
+      countryCode: 'JO',
+      registrationNumber: '',
+      affiliation: 'Authorized by the institution',
+    }).expect(200);
+    const still = await call(ownerCookie, 'get', orgPath() + '/verification').expect(200);
+    expect(still.body.approvalStatus).toBe('SUSPENDED');
+    await decide('organizations', organizationId, changed.body.approvalReview.version).then((r) =>
+      expect(r.status).toBe(409),
+    );
+    await decide('organizations', organizationId, still.body.approvalReview.version).then((r) =>
+      expect(r.status).toBe(200),
+    );
+    await call('', 'get', 'public/organizations/review-' + run).expect(200);
+    expect(
+      await db.notification.count({ where: { organizationId, title: { contains: 'تعليق' } } }),
+    ).toBeGreaterThan(0);
+  });
+
+  it('purges expired private payloads without deleting verification history or revoking a prior approval', async () => {
+    const org = await db.organization.findUniqueOrThrow({ where: { id: organizationId } });
+    const doc = await db.organizationVerificationDocument.findFirstOrThrow({
+      where: { organizationId, kind: 'AFFILIATION', purgedAt: null },
+    });
+    expect(doc.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 90 * 86400000);
+    await db.organizationVerificationDocument.update({
+      where: { id: doc.id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    await call(ownerCookie, 'get', orgPath() + '/verification/documents/' + doc.id).expect(404);
+    const { ApprovalService } = compiled(
+      '../dist/organizations/approval.service.js',
+    ) as typeof import('../dist/organizations/approval.service.js');
+    await ApprovalService.prototype.purgeExpired.call({ db } as never);
+    const expired = await db.organizationVerificationDocument.findUniqueOrThrow({
+      where: { id: doc.id },
+    });
+    expect(expired.encryptedData).toBeNull();
+    expect(expired.purgedAt).toBeTruthy();
+    expect(expired.purgeReason).toBe('RETENTION_EXPIRED');
+    expect(
+      (await db.organization.findUniqueOrThrow({ where: { id: organizationId } })).approvalStatus,
+    ).toBe(org.approvalStatus);
+    await decide('organizations', organizationId, org.approvalVersion, 'SUSPEND').then((r) =>
+      expect(r.status).toBe(200),
+    );
+    const suspended = await db.organization.findUniqueOrThrow({ where: { id: organizationId } });
+    await decide('organizations', organizationId, suspended.approvalVersion).then((r) =>
+      expect(r.status).toBe(400),
+    );
+    expect(
+      (await db.organization.findUniqueOrThrow({ where: { id: organizationId } })).approvalStatus,
+    ).toBe('SUSPENDED');
   });
 });

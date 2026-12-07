@@ -28,11 +28,11 @@ export function pageContent(locale: Locale, page: PublicPage) {
       ),
     ],
     pricing: [
-      text(locale, 'Room for every kind of gathering.', 'مساحة لكل نوع من اللقاءات.'),
+      text(locale, 'Free events at launch.', 'فعاليات مجانية عند الإطلاق.'),
       text(
         locale,
-        'Explore our proposed packages. Prices and final inclusions will be announced at launch.',
-        'استكشف الباقات المقترحة. سنعلن الأسعار والمزايا النهائية عند الإطلاق.',
+        'Approved organizations can publish free events. Attendees register without payment.',
+        'يمكن للمؤسسات المعتمدة نشر فعاليات مجانية، ويسجّل الحضور دون دفع.',
       ),
     ],
     about: [
@@ -83,7 +83,7 @@ export function navItems(locale: Locale) {
   return [
     ['features', text(locale, 'Features', 'المزايا')],
     ['solutions', text(locale, 'Solutions', 'الحلول')],
-    ['pricing', text(locale, 'Pricing', 'الباقات')],
+    ['pricing', text(locale, 'Free events', 'فعاليات مجانية')],
     ['about', text(locale, 'About', 'عن VENTRO')],
     ['faq', text(locale, 'FAQ', 'الأسئلة الشائعة')],
     ['contact', text(locale, 'Contact', 'تواصل معنا')],
@@ -118,8 +118,8 @@ export function featureItems(locale: Locale) {
       ),
       detail: text(
         locale,
-        'We are shaping a straightforward participant journey from discovery to confirmation. Live registration is not open in this preview.',
-        'نصمّم رحلة واضحة للمشارك، من اكتشاف الفعالية إلى التأكيد. التسجيل الفعلي غير متاح في هذه المعاينة.',
+        'Discover published public events and register for free without a checkout step.',
+        'اكتشف الفعاليات العامة المنشورة وسجّل مجانًا دون خطوة دفع.',
       ),
     },
     {
@@ -191,8 +191,8 @@ export function faqItems(locale: Locale) {
       q: text(locale, 'What can I use today?', 'ما الذي يمكنني استخدامه اليوم؟'),
       a: text(
         locale,
-        'You can create an account, verify your email, sign in, and manage your profile. You can also explore the public product concepts and prepare a contact brief. Event creation, event registration, ticketing, and check-in are not live.',
-        'يمكنك إنشاء حساب وتأكيد البريد وتسجيل الدخول وإدارة ملفك الشخصي. ويمكنك استكشاف تصوّرات المنتج وتجهيز نبذة للتواصل. إنشاء الفعاليات والتسجيل فيها والتذاكر وتسجيل الحضور ليست متاحة فعليًا.',
+        'You can create an account, verify your email, discover public events, and register for free. Approved organizations can create and publish free events.',
+        'يمكنك إنشاء حساب وتأكيد بريدك واكتشاف الفعاليات العامة والتسجيل فيها مجانًا. ويمكن للمؤسسات المعتمدة إنشاء فعاليات مجانية ونشرها.',
       ),
     },
     {
@@ -216,11 +216,11 @@ export function faqItems(locale: Locale) {
       ),
     },
     {
-      q: text(locale, 'When will pricing be available?', 'متى ستُعلن الأسعار؟'),
+      q: text(locale, 'Are events free at launch?', 'هل الفعاليات مجانية عند الإطلاق؟'),
       a: text(
         locale,
-        'There are no approved prices yet. The packages shown are proposals, with final prices and inclusions to be announced at launch. No checkout or payment is available.',
-        'لا توجد أسعار معتمدة بعد. الباقات المعروضة مقترحة، وسنعلن الأسعار والمزايا النهائية عند الإطلاق. لا تتوفر عمليات شراء أو دفع.',
+        'The initial launch supports free events only. There is no checkout or payment for registration.',
+        'يدعم الإطلاق الأول الفعاليات المجانية فقط. لا يلزم الدفع أو إتمام شراء للتسجيل.',
       ),
     },
     {
@@ -239,8 +239,8 @@ export function faqItems(locale: Locale) {
       ),
       a: text(
         locale,
-        'Not yet. Explore Events opens a clearly labeled concept gallery. Every event card is illustrative, and none accepts a booking or registration.',
-        'ليس بعد. يفتح زر استكشاف الفعاليات معرضًا واضحًا لتصوّرات مقترحة. جميع البطاقات توضيحية ولا تقبل حجزًا أو تسجيلًا.',
+        'Yes. Browse published public events and register without payment. Private events follow their invitation and access rules.',
+        'نعم. تصفح الفعاليات العامة المنشورة وسجّل دون دفع. تخضع الفعاليات الخاصة لقواعد الدعوة والوصول.',
       ),
     },
     {

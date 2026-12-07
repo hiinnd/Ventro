@@ -17,7 +17,14 @@ export const emailPayloadSchema = z.object({
       targetId: z.uuid(),
       organizationId: z.uuid(),
       version: z.number().int().nonnegative(),
-      status: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
+      status: z.enum([
+        'NOT_SUBMITTED',
+        'PENDING',
+        'APPROVED',
+        'REJECTED',
+        'INFORMATION_REQUIRED',
+        'SUSPENDED',
+      ]),
       recipientRole: z.enum(['ADMIN', 'ORGANIZER']),
       title: z.string().max(180),
       reason: z.string().max(500).optional(),
@@ -218,7 +225,13 @@ export function renderTransactionalEmail(
         ? t('Pending review', 'بانتظار المراجعة')
         : payload.approval.status === 'APPROVED'
           ? t('Approved', 'موافق عليه')
-          : t('Changes required', 'يلزم إجراء تعديلات'),
+          : payload.approval.status === 'INFORMATION_REQUIRED'
+            ? t('Additional information required', 'مطلوب معلومات إضافية')
+            : payload.approval.status === 'SUSPENDED'
+              ? t('Organization suspended', 'تم تعليق المؤسسة')
+              : payload.approval.status === 'NOT_SUBMITTED'
+                ? t('Submit for review again', 'أعد الإرسال للمراجعة')
+                : t('Rejected', 'مرفوض'),
     ]);
     if (payload.approval.reason)
       details.push([t('Administrator note', 'ملاحظة الأدمن'), payload.approval.reason]);

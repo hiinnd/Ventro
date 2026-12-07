@@ -31,6 +31,40 @@ enum ApprovalStatus {
   APPROVED
   REJECTED
   LEGACY
+  INFORMATION_REQUIRED
+  SUSPENDED
+}
+
+enum OrganizationType {
+  COMPANY
+  EDUCATIONAL_INSTITUTION
+  TRAINING_PROVIDER
+  NONPROFIT
+  COMMUNITY
+  OTHER
+}
+
+enum VerificationEvidenceKind {
+  REGISTRATION
+  AUTHORIZATION
+  AFFILIATION
+}
+
+// Private encrypted evidence; never included in organization or public projections.
+model OrganizationVerificationDocument {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  kind VerificationEvidenceKind
+  digest String @db.Char(64)
+  byteSize Int
+  encryptedData Bytes?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  purgedAt DateTime? @db.Timestamptz(3)
+  purgeReason String? @db.VarChar(30)
+  @@index([organizationId, kind, purgedAt])
+  @@index([expiresAt, purgedAt])
 }
 
 enum InvitationStatus {
@@ -210,6 +244,12 @@ model Organization {
   description    String                   @default("") @db.VarChar(1000)
   website        String                   @default("") @db.VarChar(300)
   contactEmail   String                   @default("") @db.VarChar(254)
+  organizationType OrganizationType?
+  legalName String @default("") @db.VarChar(180)
+  countryCode String @default("") @db.VarChar(2)
+  registrationNumber String @default("") @db.VarChar(100)
+  affiliation String @default("") @db.VarChar(300)
+  verificationDocuments OrganizationVerificationDocument[]
   timezone       String                   @default("Asia/Amman") @db.VarChar(80)
   locale         String                   @default("en") @db.VarChar(2)
   approvalStatus ApprovalStatus @default(NOT_SUBMITTED)
@@ -273,6 +313,7 @@ model Event {
   cancelledAt          DateTime?         @db.Timestamptz(3)
   moderationBlockedAt DateTime? @db.Timestamptz(3)
   moderationReason String @default("") @db.VarChar(500)
+  // Historical review evidence only; status and organization approval govern publication.
   approvalStatus ApprovalStatus @default(NOT_SUBMITTED)
   approvalVersion Int @default(0)
   approvalRequestedAt DateTime? @db.Timestamptz(3)

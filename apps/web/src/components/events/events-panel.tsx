@@ -1,5 +1,4 @@
 'use client';
-import { approvalLabel } from '../../lib/organizations/approval-label';
 import { useEffect, useState } from 'react';
 import {
   eventListSchema,
@@ -87,8 +86,6 @@ export function EventsPanel({
             <Badge variant={item.status === 'PUBLISHED' ? 'success' : 'neutral'}>
               {item.status}
             </Badge>
-            <Badge>{approvalLabel(locale, item.approvalStatus)}</Badge>
-            {item.approvalReview?.reason && <p>{item.approvalReview.reason}</p>}
             <h3>{item.title || t('Untitled event', 'فعالية دون عنوان')}</h3>
             <p>
               {item.startsAt
@@ -231,18 +228,15 @@ function EventBuilder({
         if (
           !confirm(
             t(
-              'Submit this event for administrator review? Public events appear only after approval.',
-              'هل تريد إرسال الفعالية لمراجعة الإدارة؟ لن تظهر الفعالية العامة إلا بعد الموافقة.',
+              'Publish this event now? Public events will be available immediately.',
+              'هل تريد نشر الفعالية الآن؟ ستكون الفعاليات العامة متاحة فورًا.',
             ),
           )
         )
           return;
         const submitted = await dashboardRequest(base + '/publish', eventSchema, { body: {} });
         setEventStatus(submitted.status);
-        outcome =
-          submitted.approvalStatus === 'PENDING'
-            ? t('Sent for administrator review.', 'تم الإرسال لمراجعة الإدارة.')
-            : t('Event is already published.', 'الفعالية منشورة بالفعل.');
+        outcome = t('Event published.', 'تم نشر الفعالية.');
       }
       saved();
       setNotice(outcome);
@@ -306,8 +300,8 @@ function EventBuilder({
       closeLabel={t('Close builder', 'إغلاق المنشئ')}
       title={t('Event builder', 'منشئ الفعالية')}
       description={t(
-        'Save drafts at any point. Publication requires administrator approval. Changes to approved content pause public registration and check-in until reviewed again.',
-        'احفظ المسودات في أي وقت. يتطلب النشر موافقة الإدارة. تعديل المحتوى المعتمد يوقف التسجيل العام والدخول حتى مراجعته مجددًا.',
+        'Save drafts at any point. Approved organizations can publish immediately. Administrators are notified of publication and important changes.',
+        'احفظ المسودات في أي وقت. يمكن للمؤسسات المعتمدة النشر فورًا. يتم إشعار الإدارة بالنشر والتغييرات المهمة.',
       )}
     >
       <ol className="dash-builder-steps">
@@ -585,7 +579,7 @@ function EventBuilder({
         )}
         {step === 3 && (
           <Button disabled={pending || eventStatus === 'CANCELLED'} onClick={() => void save(true)}>
-            {t('Submit for review', 'إرسال للمراجعة')}
+            {t('Publish Event', 'نشر الفعالية')}
           </Button>
         )}
       </div>

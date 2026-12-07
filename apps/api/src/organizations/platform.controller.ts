@@ -79,6 +79,12 @@ export class PlatformManagementController {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(image);
   }
+  @Get('events/:id/inspection') inspectEvent(
+    @Req() req: AuthRequest,
+    @Param('id', uuid) id: string,
+  ) {
+    return this.platform.inspectEvent(authenticated(req), id);
+  }
   @Get('manage/:resource') list(
     @Req() req: AuthRequest,
     @Param('resource') resource: string,

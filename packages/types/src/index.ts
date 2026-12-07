@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { approvalStatusSchema, approvalReviewSchema } from './approvals';
 export * from './approvals';
+export * from './organization-verification';
 export * from './password';
 export * from './engagement';
 export * from './certificates';
@@ -236,6 +237,7 @@ export const eventSchema = z.object({
   sessions: z.array(eventSessionSchema),
   updatedAt: z.iso.datetime(),
   approvalStatus: approvalStatusSchema,
+  // Historical event review evidence, not a publication prerequisite.
   approvalReview: approvalReviewSchema.optional(),
 });
 export type Event = z.infer<typeof eventSchema>;

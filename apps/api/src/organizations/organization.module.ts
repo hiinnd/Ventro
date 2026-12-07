@@ -12,9 +12,11 @@ import { PlatformManagementController } from './platform.controller';
 import { AccountSupportController } from './account-support.controller';
 import { PlatformService } from './platform.service';
 import { ApprovalService } from './approval.service';
+import { PublicOrganizationController } from './public-organization.controller';
 @Module({
   imports: [AuthModule, DatabaseModule, RedisModule],
   controllers: [
+    PublicOrganizationController,
     OrganizationController,
     PlatformController,
     NotificationsController,

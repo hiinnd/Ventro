@@ -47,22 +47,12 @@ function call(
   if (method !== 'get') requestToApi.send(body ?? {});
   return requestToApi;
 }
-async function approveCurrentEvent(id: string) {
-  let row = await db.event.findUniqueOrThrow({ where: { id } });
-  if (row.approvalStatus !== 'PENDING') {
-    await call(
-      owner,
-      'post',
-      'organizations/' + organizationId + '/events/' + id + '/publish',
-    ).expect(200);
-    row = await db.event.findUniqueOrThrow({ where: { id } });
-  }
-  await call(reviewer, 'patch', 'platform/events/' + id + '/approval', {
-    decision: 'APPROVE',
-    version: row.approvalVersion,
-    confirmed: true,
-    reason: 'Isolated workflow event details reviewed',
-  }).expect(200);
+async function publishCurrentEvent(id: string) {
+  await call(
+    owner,
+    'post',
+    'organizations/' + organizationId + '/events/' + id + '/publish',
+  ).expect(200);
 }
 async function person(locale = 'en') {
   const email = 'registration-' + run + '-' + ++sequence + '@example.test';
@@ -337,6 +327,7 @@ describe('Phase 4 event and registration workflows with real isolated services',
       { startsAt: '2026-02-30T00:00:00Z' },
       { startsAt: '2027-01-01T10:00:00' },
       { onlineUrl: 'https://user:secret@example.test/live' },
+      { price: 10, currency: 'JOD' },
     ])
       await call(owner, 'patch', base(id), body).expect(400);
     await call(owner, 'patch', base(id), {
@@ -351,7 +342,7 @@ describe('Phase 4 event and registration workflows with real isolated services',
     await call(owner, 'post', base(id) + '/publish').expect(400);
     await call(owner, 'patch', base(id), { startsAt, endsAt }).expect(200);
     await call(owner, 'post', base(id) + '/publish').expect(200);
-    await approveCurrentEvent(id);
+    await publishCurrentEvent(id);
     await call(owner, 'patch', base(id), { startsAt: null }).expect(400);
   });
   it('uses safe covers, copies full draft configuration and hides media for archived organizations', async () => {
@@ -373,7 +364,7 @@ describe('Phase 4 event and registration workflows with real isolated services',
       'cover.svg',
     ).expect(400);
     await upload(png, 'cover.png').expect(201);
-    await approveCurrentEvent(row.id);
+    await publishCurrentEvent(row.id);
     await call(undefined, 'get', 'events/' + row.slug + '/cover')
       .expect(200)
       .expect('Content-Type', /image\/png/);
@@ -467,7 +458,7 @@ describe('Phase 4 event and registration workflows with real isolated services',
       await call(owner, 'post', path, { fields: invalid }).expect(400);
     await call(owner, 'post', path, { fields }).expect(201);
     await call(owner, 'post', path + '/publish').expect(200);
-    await approveCurrentEvent(row.id);
+    await publishCurrentEvent(row.id);
     const valid = {
       choice: 'No',
       detail: 'trigger',
@@ -516,7 +507,7 @@ describe('Phase 4 event and registration workflows with real isolated services',
       participant = await person();
     await call(owner, 'post', base(row.id) + '/registration-form', { fields: [] }).expect(201);
     await call(owner, 'post', base(row.id) + '/registration-form/publish').expect(200);
-    await approveCurrentEvent(row.id);
+    await publishCurrentEvent(row.id);
     const result = await call(
       undefined,
       'post',

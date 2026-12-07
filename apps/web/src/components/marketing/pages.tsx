@@ -1,15 +1,6 @@
 import Link from 'next/link';
 import type { Locale } from '@ventro/types';
-import {
-  Badge,
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@ventro/ui/core';
+import { Badge } from '@ventro/ui/core';
 import { Icon } from '@ventro/ui/icon';
 import { faqItems, featureItems, pageContent } from '../../lib/marketing/content';
 import { site } from '../../lib/marketing/config';
@@ -44,6 +35,21 @@ export function MarketingPageContent({
   const t = (en: string, ar: string) => text(locale, en, ar);
   const content = pageContent(locale, page);
   if (page === 'home') return <MarketingHome locale={locale} />;
+  if (page === 'pricing')
+    return (
+      <>
+        <PageIntro
+          eyebrow={t('Free launch', 'إطلاق مجاني')}
+          title={content.title}
+          description={content.description}
+        />
+        <section className="m-section">
+          <div className="m-container">
+            <PricingCards locale={locale} />
+          </div>
+        </section>
+      </>
+    );
   if (page === 'privacy' || page === 'terms') return <LegalPage locale={locale} page={page} />;
   return (
     <>
@@ -202,84 +208,6 @@ export function MarketingPageContent({
           <CtaSection locale={locale} />
         </>
       )}
-      {page === 'pricing' && (
-        <>
-          <section className="m-section pt-0">
-            <div className="m-container">
-              <h2 className="sr-only">{t('Proposed packages', 'الباقات المقترحة')}</h2>
-              <PricingCards locale={locale} />
-            </div>
-          </section>
-          <section className="m-section m-section-soft">
-            <div className="m-container m-two-column">
-              <SectionHeading
-                eyebrow={t('Clear expectations', 'توقّعات واضحة')}
-                title={t(
-                  'A conversation first. A commitment later.',
-                  'الحوار أولًا. والالتزام لاحقًا.',
-                )}
-                description={t(
-                  'The proposed packages are a starting point for understanding organizer needs. Organization settings show the current foundation plan and usage. Purchasing, invoices, payment methods and published prices remain unavailable.',
-                  'الباقات المقترحة نقطة بداية لفهم احتياجات المنظمين. تعرض إعدادات المؤسسة الخطة التأسيسية الحالية والاستخدام. يظل الشراء والفواتير ووسائل الدفع والأسعار المنشورة غير متاح.',
-                )}
-              />
-              <BenefitList
-                items={[
-                  t('Prices will be announced when approved.', 'سنعلن الأسعار عند اعتمادها.'),
-                  t(
-                    'Final features and limits will be stated before any purchase.',
-                    'سنوضح المزايا والحدود النهائية قبل أي شراء.',
-                  ),
-                  t(
-                    'Preparing an inquiry creates no purchase or mailing-list commitment.',
-                    'تجهيز استفسار لا ينشئ التزام شراء أو تسجيلًا بريديًا.',
-                  ),
-                ]}
-              />
-            </div>
-          </section>
-          <section className="m-section">
-            <div className="m-container">
-              <SectionHeading title={t('Before you choose a package.', 'قبل اختيار باقتك.')} />
-              <Table scrollLabel={t('Package status', 'حالة الباقات')}>
-                <TableCaption>
-                  {t(
-                    'Current public-preview status. This is not a list of live subscription entitlements.',
-                    'حالة المعاينة العامة الحالية. ليست قائمة مزايا اشتراكات فعلية.',
-                  )}
-                </TableCaption>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t('What to know', 'ما تحتاج معرفته')}</TableHead>
-                    <TableHead>Gather</TableHead>
-                    <TableHead>Grow</TableHead>
-                    <TableHead>Scale</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {[
-                    t('Published price', 'السعر المنشور'),
-                    t('Final inclusions', 'المزايا النهائية'),
-                    t('Purchasing', 'الشراء'),
-                  ].map((label, index) => (
-                    <TableRow key={label}>
-                      <TableCell>{label}</TableCell>
-                      {[0, 1, 2].map((column) => (
-                        <TableCell key={column}>
-                          {index === 2
-                            ? t('Not available', 'غير متاح')
-                            : t('To be announced', 'يُعلن لاحقًا')}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </section>
-          <CtaSection locale={locale} />
-        </>
-      )}
       {page === 'about' && (
         <>
           <section className="m-section pt-0">
@@ -423,8 +351,8 @@ export function MarketingPageContent({
                 <h3>{t('Looking for an answer?', 'تبحث عن إجابة؟')}</h3>
                 <p>
                   {t(
-                    'Our FAQ explains the current preview, planned capabilities, and proposed packages.',
-                    'توضح الأسئلة الشائعة المعاينة الحالية والمزايا المخططة والباقات المقترحة.',
+                    'Our FAQ explains free events, account access, and planned capabilities.',
+                    'توضح الأسئلة الشائعة الفعاليات المجانية والوصول إلى الحساب والمزايا المخططة.',
                   )}
                 </p>
                 <Link className="ui-focus m-text-link" href={route(locale, 'faq')}>
@@ -530,15 +458,15 @@ function LegalPage({ locale, page }: { locale: Locale; page: 'privacy' | 'terms'
         [
           t('The public preview', 'المعاينة العامة'),
           t(
-            'This website introduces VENTRO and provides real personal accounts with email verification, password recovery, and profile settings. Event screens are clearly labeled concepts. Live event creation, event registration, ticketing, payment, check-in, and verified Event Passport credentials remain unavailable.',
-            'يعرّف الموقع بـ VENTRO ويقدّم حسابات شخصية فعلية مع تأكيد البريد واستعادة كلمة المرور وإعدادات الملف الشخصي. شاشات الفعاليات تصوّرات موسومة بوضوح. إنشاء الفعاليات والتسجيل فيها والتذاكر والدفع وتسجيل الحضور وبيانات اعتماد جواز الفعاليات ليست متاحة بعد.',
+            'VENTRO supports accounts, organization verification, free event publication by approved organizations, and free attendee registration. Payment and paid events are unavailable in this launch phase.',
+            'يدعم VENTRO الحسابات والتحقق من المؤسسات ونشر فعاليات مجانية للمؤسسات المعتمدة وتسجيل الحضور مجانًا. الدفع والفعاليات المدفوعة غير متاحين في هذه المرحلة.',
           ),
         ],
         [
-          t('Illustrations and proposed packages', 'الرسوم التوضيحية والباقات المقترحة'),
+          t('Illustrative content', 'محتوى توضيحي'),
           t(
-            'Event cards, product screens, and passes are illustrative. No preview pass grants entry or proves attendance. Package names and inclusions are proposals, not a purchase offer. No prices, launch date, feature availability, or service levels are guaranteed by the preview.',
-            'بطاقات الفعاليات وشاشات المنتج والبطاقات المعروضة توضيحية. لا تمنح أي بطاقة معاينة دخولًا ولا تثبت حضورًا. أسماء الباقات ومزاياها مقترحات وليست عرض شراء. لا تضمن المعاينة أسعارًا أو موعد إطلاق أو توفر مزايا أو مستويات خدمة.',
+            'Illustrative product screens and passes are separate from actual event records. A preview pass does not grant entry or prove attendance. Only issued credentials from a real registration have those functions.',
+            'شاشات المنتج والبطاقات التوضيحية منفصلة عن سجلات الفعاليات الفعلية. لا تمنح بطاقة المعاينة دخولًا ولا تثبت حضورًا. تؤدي هذه الوظائف بيانات الاعتماد الصادرة عن تسجيل فعلي فقط.',
           ),
         ],
         [

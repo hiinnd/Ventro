@@ -17,11 +17,8 @@ import { randomToken, tokenHash } from '../auth/crypto';
 import type { Environment } from '../config/environment';
 import { OrganizationAccessService } from './organization-access.service';
 import { BillingService } from '../billing/billing.service';
-import {
-  approvalSelect,
-  approvalReviewView,
-  invalidateOrganizationApproval,
-} from './approval.policy';
+import { ApprovalService } from './approval.service';
+import { approvalSelect, approvalReviewView } from './approval.policy';
 import type {
   AssignRoleDto,
   CreateOrganizationDto,
@@ -78,6 +75,7 @@ export class OrganizationService {
     private readonly emails: EmailService,
     private readonly config: ConfigService<Environment, true>,
     private readonly billing: BillingService,
+    private readonly approvals: ApprovalService,
   ) {}
 
   private async actor(tx: Prisma.TransactionClient, auth: AuthContext) {
@@ -107,7 +105,18 @@ export class OrganizationService {
     permission: OrganizationPermission,
     operation: (tx: Prisma.TransactionClient, role: AssignRoleDto['role']) => Promise<T>,
   ) {
-    return this.tenant(auth, id, permission, operation);
+    return this.tenant(auth, id, permission, async (tx, role) => {
+      await this.requireApproved(tx, id);
+      return operation(tx, role);
+    });
+  }
+  private async requireApproved(tx: Prisma.TransactionClient, id: string) {
+    const org = await tx.organization.findUniqueOrThrow({
+      where: { id },
+      select: { approvalStatus: true },
+    });
+    if (org.approvalStatus !== 'APPROVED')
+      throw new ForbiddenException('Organization verification approval is required');
   }
   withVerifiedActor<T>(auth: AuthContext, operation: (tx: Prisma.TransactionClient) => Promise<T>) {
     return this.db.$transaction(async (tx) => {
@@ -208,7 +217,7 @@ export class OrganizationService {
           (key) => before[key as 'name'] !== input[key as 'name'],
         )
       )
-        await invalidateOrganizationApproval(tx, id, auth.user.id);
+        await this.approvals.invalidate(tx, id, auth.user.id);
       await tx.organization.update({
         where: { id },
         data: {
@@ -292,6 +301,8 @@ export class OrganizationService {
   ) {
     return this.tenant(auth, id, 'team:write', async (tx) => {
       const previous = await this.protectOwner(tx, id, userId, role);
+      // Revoking access is always available. Granting or changing roles needs approval.
+      if (role && role !== previous.role) await this.requireApproved(tx, id);
       const key = { organizationId_userId: { organizationId: id, userId } };
       if (role) {
         const target = await tx.user.findUniqueOrThrow({
@@ -315,7 +326,7 @@ export class OrganizationService {
         });
       }
       if (previous.role !== role && (previous.role === 'OWNER' || role === 'OWNER'))
-        await invalidateOrganizationApproval(tx, id, auth.user.id);
+        await this.approvals.invalidate(tx, id, auth.user.id);
       await this.log(
         tx,
         auth,
@@ -343,6 +354,7 @@ export class OrganizationService {
   }
   invite(auth: AuthContext, id: string, input: InviteMemberDto, context: AuditContext) {
     return this.tenant(auth, id, 'team:write', async (tx) => {
+      await this.requireApproved(tx, id);
       await this.billing.assertMember(tx, id);
       if (
         await tx.organizationMember.count({
@@ -479,11 +491,13 @@ export class OrganizationService {
         await tx.organizationInvitation.findUnique({ where: { id: invitationId } }),
       );
       if (accept) {
-        const existingMember = await tx.organizationMember.findUnique({ where: {
-          organizationId_userId: { organizationId: invitation.organizationId, userId: user.id },
-        } });
-        if (!existingMember)
-          await this.billing.assertMember(tx, invitation.organizationId);
+        await this.requireApproved(tx, invitation.organizationId);
+        const existingMember = await tx.organizationMember.findUnique({
+          where: {
+            organizationId_userId: { organizationId: invitation.organizationId, userId: user.id },
+          },
+        });
+        if (!existingMember) await this.billing.assertMember(tx, invitation.organizationId);
         if (
           (await tx.organizationMember.count({
             where: { organizationId: invitation.organizationId },
@@ -504,7 +518,7 @@ export class OrganizationService {
           update: {},
         });
         if (!existingMember && invitation.role === 'OWNER')
-          await invalidateOrganizationApproval(tx, invitation.organizationId, auth.user.id);
+          await this.approvals.invalidate(tx, invitation.organizationId, auth.user.id);
         await tx.session.update({
           where: { id: auth.session.id },
           data: { activeOrganizationId: invitation.organizationId },
@@ -562,7 +576,7 @@ export class OrganizationService {
         where: { organizationId: id },
         select: { digest: true },
       });
-      if (previous?.digest !== digest) await invalidateOrganizationApproval(tx, id, auth.user.id);
+      if (previous?.digest !== digest) await this.approvals.invalidate(tx, id, auth.user.id);
       await tx.organizationLogo.upsert({
         where: { organizationId: id },
         create: { organizationId: id, data: bytes, digest },
@@ -587,7 +601,7 @@ export class OrganizationService {
           select: { organizationId: true },
         })
       )
-        await invalidateOrganizationApproval(tx, id, auth.user.id);
+        await this.approvals.invalidate(tx, id, auth.user.id);
       await tx.organizationLogo.deleteMany({ where: { organizationId: id } });
       await this.log(tx, auth, context, id, 'ORGANIZATION_LOGO_REMOVED');
       return { message: 'Logo removed' };

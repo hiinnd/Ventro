@@ -43,7 +43,10 @@ Get('fail')(
 
 describe('HTTP infrastructure (dependency doubles; not live database verification)', () => {
   let app: INestApplication;
-  const database = { ping: vi.fn(async () => {}) };
+  const database = {
+    ping: vi.fn(async () => {}),
+    organizationVerificationDocument: { findMany: vi.fn(async () => []) },
+  };
   const redis = { ping: vi.fn(async () => {}) };
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';

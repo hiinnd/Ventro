@@ -31,7 +31,7 @@ export function ContactForm({
     ['organize', t('Organizing an event', 'تنظيم فعالية')],
     ['early-access', t('Early-access interest', 'اهتمام بالوصول المبكر')],
     ['explore', t('Participant experience', 'تجربة المشارك')],
-    ['pricing', t('Proposed packages', 'الباقات المقترحة')],
+    ['pricing', t('Free events', 'فعاليات مجانية')],
   ];
   const [intent, setIntent] = useState(
     intents.some(([value]) => value === initialIntent) ? initialIntent : 'general',
@@ -121,7 +121,7 @@ export function ContactForm({
               t('Name: ', 'الاسم: ') + name.trim(),
               t('Email: ', 'البريد: ') + email.trim(),
               t('Interest: ', 'الاهتمام: ') + subject,
-              ...(plan ? [t('Proposed package: ', 'الباقة المقترحة: ') + plan] : []),
+              ...(plan ? [t('Event request: ', 'طلب فعالية: ') + plan] : []),
               '',
               message.trim(),
             ].join('\n'),

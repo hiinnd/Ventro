@@ -133,7 +133,7 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
     approval: NonNullable<EmailPayload['approval']>,
   ) {
     const locale = user.locale === 'ar' ? 'ar' : 'en';
-    const kind = approval.status === 'PENDING' ? 'APPROVAL_REQUESTED' : 'APPROVAL_DECIDED';
+    const kind = approval.recipientRole === 'ADMIN' ? 'APPROVAL_REQUESTED' : 'APPROVAL_DECIDED';
     const dedupeKey = [
       'approval',
       approval.target,
@@ -151,14 +151,20 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
     const actionUrl = '/' + locale + path;
     const titles = {
       en: {
+        NOT_SUBMITTED: 'Organization changes require review',
         PENDING: 'Review requested',
         APPROVED: 'Review approved',
-        REJECTED: 'Review needs corrections',
+        REJECTED: 'Organization verification rejected',
+        INFORMATION_REQUIRED: 'Additional organization information required',
+        SUSPENDED: 'Organization suspended',
       },
       ar: {
+        NOT_SUBMITTED: 'تعديلات المؤسسة تتطلب المراجعة',
         PENDING: 'طلب مراجعة جديد',
         APPROVED: 'تمت الموافقة',
-        REJECTED: 'طلب المراجعة بحاجة إلى تعديل',
+        REJECTED: 'تم رفض توثيق المؤسسة',
+        INFORMATION_REQUIRED: 'مطلوب معلومات إضافية عن المؤسسة',
+        SUSPENDED: 'تم تعليق المؤسسة',
       },
     };
     await tx.notification.upsert({
@@ -170,7 +176,7 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
         ...(approval.target === 'EVENT' ? { eventId: approval.targetId } : {}),
         kind,
         title: titles[locale][approval.status],
-        body: approval.title,
+        body: approval.title + (approval.reason ? '\n' + approval.reason : ''),
         actionUrl,
         dedupeKey,
       },
@@ -196,7 +202,7 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
 
   private async validApproval(claimed: EmailOutbox, payload: EmailPayload) {
     const notice = payload.approval;
-    if (!notice || !claimed.userId) return false;
+    if (!notice || !claimed.userId || notice.target === 'EVENT') return false;
     const user = await this.db.user.findFirst({
       where: { id: claimed.userId, status: 'ACTIVE', emailVerifiedAt: { not: null } },
       select: { platformRole: true },
@@ -218,7 +224,12 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
       return false;
     const row =
       notice.target === 'ORGANIZATION'
-        ? await this.db.organization.findFirst({ where: { id: notice.targetId, archivedAt: null } })
+        ? await this.db.organization.findFirst({
+            where: {
+              id: notice.targetId,
+              ...(notice.status === 'SUSPENDED' ? {} : { archivedAt: null }),
+            },
+          })
         : await this.db.event.findFirst({
             where: {
               id: notice.targetId,
@@ -376,7 +387,6 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
           event.status === 'CANCELLED' ||
           (!certificateNotice &&
             (event.status !== 'PUBLISHED' ||
-              event.approvalStatus !== 'APPROVED' ||
               event.organization.approvalStatus !== 'APPROVED' ||
               event.moderationBlockedAt ||
               !ticket ||
@@ -557,7 +567,7 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
     // Exclude existing intents before LIMIT so earlier events cannot starve later events.
     const events = await this.db.$queryRaw<Array<{ id: string; startsAt: Date }>>`
       SELECT e."id", e."startsAt" FROM "Event" e JOIN "Organization" o ON o."id" = e."organizationId"
-      WHERE e."status" = 'PUBLISHED' AND e."approvalStatus"='APPROVED' AND o."approvalStatus"='APPROVED' AND e."moderationBlockedAt" IS NULL AND o."archivedAt" IS NULL AND e."startsAt" > ${now} AND e."startsAt" <= ${until}
+      WHERE e."status" = 'PUBLISHED' AND o."approvalStatus"='APPROVED' AND e."moderationBlockedAt" IS NULL AND o."archivedAt" IS NULL AND e."startsAt" > ${now} AND e."startsAt" <= ${until}
       AND NOT EXISTS (SELECT 1 FROM "EmailCampaign" c WHERE c."eventId" = e."id" AND c."kind" = 'EVENT_REMINDER' AND c."scheduledStart" = e."startsAt")
       ORDER BY e."startsAt", e."id" LIMIT 50`;
     for (const event of events) {
@@ -567,7 +577,7 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
         // after that lock, so a waiting discovery cannot miss its committed row.
         const current = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT e."id" FROM "Event" e JOIN "Organization" o ON o."id"=e."organizationId"
-          WHERE e."id"=${event.id}::uuid AND e."status"='PUBLISHED' AND e."approvalStatus"='APPROVED' AND o."approvalStatus"='APPROVED' AND e."moderationBlockedAt" IS NULL AND o."archivedAt" IS NULL
+          WHERE e."id"=${event.id}::uuid AND e."status"='PUBLISHED' AND o."approvalStatus"='APPROVED' AND e."moderationBlockedAt" IS NULL AND o."archivedAt" IS NULL
             AND e."startsAt"=${event.startsAt} AND e."startsAt">clock_timestamp() FOR SHARE OF e`;
         if (!current.length) return;
         const [clock] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS "now"`;

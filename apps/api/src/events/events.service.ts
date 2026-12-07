@@ -13,13 +13,13 @@ import { EmailService } from '../auth/email.service';
 import { PrismaService } from '../database/prisma.service';
 import { EventVisibility, Prisma } from '../generated/prisma/client';
 import { OrganizationService } from '../organizations/organization.service';
-import { BillingService } from '../billing/billing.service';
 import { ApprovalService } from '../organizations/approval.service';
 import {
   approvalReviewView,
   approvedPublicationWhere,
-  invalidateEventApproval,
+  notifyPublishedEventChange,
 } from '../organizations/approval.policy';
+import { validateEventPublication } from './publication';
 import type { EventDraftDto, PublicEventQuery } from './event.dto';
 
 const include = {
@@ -68,7 +68,6 @@ export class EventsService {
     private readonly organizations: OrganizationService,
     private readonly audit: AuditService,
     private readonly emails: EmailService,
-    private readonly billing: BillingService,
     private readonly approvals: ApprovalService,
   ) {}
   private lockEvent(tx: Prisma.TransactionClient, organizationId: string, id: string) {
@@ -103,41 +102,6 @@ export class EventsService {
     if (start && deadline && deadline > start)
       throw new BadRequestException('Registration deadline must be before the event starts');
     return { start, end, deadline };
-  }
-  private validatePublish(row: Row) {
-    if (
-      !row.title.trim() ||
-      !row.description.trim() ||
-      !row.categoryId ||
-      !row.startsAt ||
-      !row.endsAt
-    )
-      throw new BadRequestException(
-        'Complete title, description, category and schedule before publishing',
-      );
-    if (row.locationType === 'VENUE' && !row.venue.trim())
-      throw new BadRequestException('A venue is required');
-    if (row.locationType === 'ONLINE' && !row.onlineUrl.trim())
-      throw new BadRequestException('A secure online URL is required');
-    if (
-      row.endsAt <= row.startsAt ||
-      (row.registrationDeadline && row.registrationDeadline > row.startsAt)
-    )
-      throw new BadRequestException('Invalid event schedule or registration deadline');
-    const ordered = [...row.sessions].sort((a, b) => +a.startsAt - +b.startsAt);
-    for (let i = 0; i < ordered.length; i++) {
-      const s = ordered[i]!;
-      if (
-        !s.title.trim() ||
-        s.endsAt <= s.startsAt ||
-        s.startsAt < row.startsAt ||
-        s.endsAt > row.endsAt ||
-        (i && s.startsAt < ordered[i - 1]!.endsAt)
-      )
-        throw new BadRequestException(
-          'Agenda sessions must be non-overlapping and within the event schedule',
-        );
-    }
   }
   private async detail(tx: Prisma.TransactionClient, id: string) {
     return view(await tx.event.findUniqueOrThrow({ where: { id }, include }));
@@ -315,7 +279,7 @@ export class EventsService {
         }
       }
       const saved = await tx.event.findUniqueOrThrow({ where: { id }, include });
-      if (saved.status === 'PUBLISHED') this.validatePublish(saved);
+      if (saved.status === 'PUBLISHED') validateEventPublication(saved);
       // Notify only when participant-facing details actually changed, not every draft save.
       const attendeeDetails = (event: Row) =>
         JSON.stringify({
@@ -340,8 +304,10 @@ export class EventsService {
             speakerId,
           })),
         });
-      if (attendeeDetails(saved) !== attendeeDetails(current))
-        await invalidateEventApproval(tx, id, auth.user.id);
+      if (attendeeDetails(saved) !== attendeeDetails(current)) {
+        const revision = await notifyPublishedEventChange(tx, id, auth.user.id);
+        if (revision) await this.emails.enqueueCampaign(tx, id, 'EVENT_UPDATED', revision);
+      }
       await this.audit.write(
         'EVENT_DRAFT_SAVED',
         auth.user.id,
@@ -371,14 +337,11 @@ export class EventsService {
       if (action === 'publish') {
         if (row.moderationBlockedAt)
           throw new ConflictException('Event blocked by platform moderation');
-        if (row.status !== 'PUBLISHED' && row.approvalStatus !== 'PENDING')
-          await this.billing.assertPublish(tx, organizationId);
-        await this.approvals.requestEvent(tx, auth, organizationId, id, context);
+        await this.approvals.publishEvent(tx, auth, organizationId, id, context);
       } else if (action === 'unpublish') {
         if (row.status !== 'PUBLISHED')
           throw new ConflictException('Only published events can be unpublished');
         await tx.event.update({ where: { id }, data: { status: 'UNPUBLISHED' } });
-        await invalidateEventApproval(tx, id, auth.user.id);
       } else {
         const cancelledAt = new Date();
         await tx.event.update({
@@ -400,14 +363,15 @@ export class EventsService {
         });
         await this.emails.enqueueCampaign(tx, id, 'EVENT_CANCELLED', 'cancel');
       }
-      await this.audit.write(
-        action === 'publish' ? 'EVENT_REVIEW_SUBMITTED' : 'EVENT_' + action.toUpperCase(),
-        auth.user.id,
-        context,
-        { eventId: id },
-        tx,
-        organizationId,
-      );
+      if (action !== 'publish')
+        await this.audit.write(
+          'EVENT_' + action.toUpperCase(),
+          auth.user.id,
+          context,
+          { eventId: id },
+          tx,
+          organizationId,
+        );
       return this.detail(tx, id);
     });
   }
@@ -549,7 +513,7 @@ export class EventsService {
         where: { eventId_kind: { eventId: id, kind: 'COVER' } },
         select: { digest: true },
       });
-      if (previous?.digest !== digest) await invalidateEventApproval(tx, id, auth.user.id);
+      if (previous?.digest !== digest) await notifyPublishedEventChange(tx, id, auth.user.id);
       await tx.eventMedia.upsert({
         where: { eventId_kind: { eventId: id, kind: 'COVER' } },
         create: { eventId: id, kind: 'COVER', data: stored, mimeType: 'image/png', digest },

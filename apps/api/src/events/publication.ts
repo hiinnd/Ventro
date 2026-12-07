@@ -9,7 +9,7 @@ export const publicationInclude = {
 } satisfies Prisma.EventInclude;
 export type PublicationRow = Prisma.EventGetPayload<{ include: typeof publicationInclude }>;
 
-// Shared by submission and the administrator's final publication transaction.
+// Shared by immediate publication and edits to published events.
 export function validateEventPublication(row: PublicationRow) {
   if (
     !row.title.trim() ||
@@ -30,6 +30,23 @@ export function validateEventPublication(row: PublicationRow) {
     (row.registrationDeadline && row.registrationDeadline > row.startsAt)
   )
     throw new BadRequestException('Invalid event schedule or registration deadline');
+  if (!['PUBLIC', 'PRIVATE'].includes(row.visibility))
+    throw new BadRequestException('Invalid event visibility');
+  if (row.capacity !== null && (!Number.isInteger(row.capacity) || row.capacity < 1))
+    throw new BadRequestException('Capacity must be a positive integer');
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: row.timezone }).format();
+  } catch {
+    throw new BadRequestException('Invalid event timezone');
+  }
+  if (row.locationType === 'ONLINE') {
+    try {
+      const url = new URL(row.onlineUrl);
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error();
+    } catch {
+      throw new BadRequestException('A secure online URL without credentials is required');
+    }
+  }
   const ordered = [...row.sessions].sort((a, b) => +a.startsAt - +b.startsAt);
   for (let index = 0; index < ordered.length; index++) {
     const session = ordered[index]!;

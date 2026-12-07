@@ -32,6 +32,29 @@ export async function proxy(request: NextRequest) {
   const publicEvents =
     slug[0] === 'events' &&
     (slug.length === 1 || (slug.length === 2 && /^[a-z0-9-]{1,120}$/.test(slug[1]!)));
+  const publicOrganization =
+    slug[0] === 'organizers' &&
+    slug.length === 2 &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug[1]!) &&
+    slug[1]!.length <= 80;
+  if (locale && publicOrganization) {
+    try {
+      const result = await fetch(
+        new URL('/api/v1/public/organizations/' + slug[1], authApiUrl('session')),
+        { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(6000) },
+      );
+      if (!result.ok)
+        return new NextResponse(
+          result.status === 404 ? 'Not Found' : 'Organization temporarily unavailable',
+          { status: result.status === 404 ? 404 : 503, headers: { 'Cache-Control': 'no-store' } },
+        );
+    } catch {
+      return new NextResponse('Organization temporarily unavailable', {
+        status: 503,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+  }
   const liveEventRoom =
     slug[0] === 'events' &&
     slug.length === 3 &&
@@ -82,6 +105,7 @@ export async function proxy(request: NextRequest) {
     locale &&
     !pageFromSlug(slug) &&
     !publicEvents &&
+    !publicOrganization &&
     !liveEventRoom &&
     !presenterEventRoom &&
     !registrationsPage &&

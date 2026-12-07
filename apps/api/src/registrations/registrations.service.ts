@@ -18,7 +18,7 @@ import { OrganizationService } from '../organizations/organization.service';
 import { BillingService } from '../billing/billing.service';
 import {
   approvedPublicationWhere,
-  invalidateEventApproval,
+  notifyPublishedEventChange,
 } from '../organizations/approval.policy';
 import type {
   RegistrationExportQuery,
@@ -150,7 +150,7 @@ export class RegistrationsService {
           ),
         );
       if (fieldSnapshot(before?.fields ?? []) !== fieldSnapshot(saved.fields))
-        await invalidateEventApproval(tx, eventId, auth.user.id);
+        await notifyPublishedEventChange(tx, eventId, auth.user.id);
       await this.audit.write(
         'REGISTRATION_FORM_SAVED',
         auth.user.id,

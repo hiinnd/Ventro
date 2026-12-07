@@ -408,13 +408,6 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
       'post',
       'organizations/' + organizationId + '/events/' + draft.body.id + '/publish',
     ).expect(200);
-    const pending = await db.event.findUniqueOrThrow({ where: { id: draft.body.id } });
-    await call(reviewer, 'patch', 'platform/events/' + draft.body.id + '/approval', {
-      decision: 'APPROVE',
-      version: pending.approvalVersion,
-      confirmed: true,
-      reason: 'Isolated registration workflow reviewed',
-    }).expect(200);
     expect(
       (await call(undefined, 'get', 'events?category=Technology').expect(200)).body.items.map(
         (item: { id: string }) => item.id,
@@ -429,19 +422,12 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
       visibility: 'PRIVATE',
     }).expect(200);
     await call(undefined, 'get', 'events/' + saved.body.slug).expect(404);
-    // Editing visibility invalidates the previous review; approve the new private revision.
+    // Visibility changes take effect immediately without another review.
     await call(
       owner,
       'post',
       'organizations/' + organizationId + '/events/' + draft.body.id + '/publish',
     ).expect(200);
-    const privateRevision = await db.event.findUniqueOrThrow({ where: { id: draft.body.id } });
-    await call(reviewer, 'patch', 'platform/events/' + draft.body.id + '/approval', {
-      decision: 'APPROVE',
-      version: privateRevision.approvalVersion,
-      confirmed: true,
-      reason: 'Private revision reviewed before state changes',
-    }).expect(200);
     await call(
       owner,
       'post',
@@ -458,6 +444,32 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
       'get',
       'organizations/' + organizationId + '/events/' + draft.body.id,
     ).expect(403);
+  });
+  it('allows an attendee who owns an unverified organization to register for a free event without administrator approval', async () => {
+    const attendee = await person();
+    const draft = await call(attendee, 'post', 'organizations', {
+      name: 'Pending attendee organization',
+      slug: 'attendee-' + run,
+      description: '',
+      website: '',
+      contactEmail: '',
+      timezone: 'Asia/Amman',
+      locale: 'en',
+    }).expect(201);
+    expect(draft.body.approvalStatus).toBe('NOT_SUBMITTED');
+    expect((await db.user.findUniqueOrThrow({ where: { id: attendee.id } })).platformRole).toBe(
+      'USER',
+    );
+    const row = await event(10);
+    await call(attendee, 'get', 'events/' + row.slug).expect(200);
+    await call(attendee, 'post', 'events/' + row.slug + '/registrations', { answers }).expect(201);
+    await call(attendee, 'get', 'tickets/me').expect(200);
+    await call(attendee, 'post', 'organizations/' + draft.body.id + '/events').expect(403);
+    expect(
+      await db.registration.count({
+        where: { eventId: row.id, userId: attendee.id, status: 'CONFIRMED' },
+      }),
+    ).toBe(1);
   });
   it('enforces a capacity of one under concurrent registrations', async () => {
     const row = await event(1);

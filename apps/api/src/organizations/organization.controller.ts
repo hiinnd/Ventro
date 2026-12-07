@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -41,6 +42,7 @@ import { OrganizationOriginGuard, PlatformAdminGuard } from './organization.guar
 import { OrganizationService } from './organization.service';
 import { DashboardService } from './dashboard.service';
 import { ApprovalService } from './approval.service';
+import { OrganizationVerificationDto } from './approval.dto';
 import {
   DashboardActivityQuery,
   DashboardOverviewQuery,
@@ -157,6 +159,74 @@ export class OrganizationController {
   @AuthRate('org-write')
   requestApproval(@Req() req: AuthRequest, @Param('organizationId', uuid) id: string) {
     return this.approvals.requestOrganization(authenticated(req), id, auditContext(req));
+  }
+  @Get(':organizationId/verification')
+  verification(@Req() req: AuthRequest, @Param('organizationId', uuid) id: string) {
+    return this.approvals.verification(authenticated(req), id);
+  }
+  @Patch(':organizationId/verification')
+  @AuthRate('org-write')
+  saveVerification(
+    @Req() req: AuthRequest,
+    @Param('organizationId', uuid) id: string,
+    @Body() body: OrganizationVerificationDto,
+  ) {
+    return this.approvals.saveVerification(authenticated(req), id, body, auditContext(req));
+  }
+  @Post(':organizationId/verification/documents/:kind')
+  @AuthRate('org-write')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 2097152, files: 1, fields: 0, parts: 2 } }),
+  )
+  uploadEvidence(
+    @Req() req: AuthRequest,
+    @Param('organizationId', uuid) id: string,
+    @Param('kind') kind: string,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    kind = kind.toUpperCase();
+    if (!['REGISTRATION', 'AUTHORIZATION', 'AFFILIATION'].includes(kind))
+      throw new BadRequestException('Invalid evidence type');
+    return this.approvals.uploadEvidence(
+      authenticated(req),
+      id,
+      kind as 'REGISTRATION' | 'AUTHORIZATION' | 'AFFILIATION',
+      file,
+      auditContext(req),
+    );
+  }
+  @Get(':organizationId/verification/documents/:documentId')
+  async document(
+    @Req() req: AuthRequest,
+    @Param('organizationId', uuid) id: string,
+    @Param('documentId', uuid) documentId: string,
+    @Res() res: Response,
+  ) {
+    const bytes = await this.approvals.downloadEvidence(
+      authenticated(req),
+      id,
+      documentId,
+      auditContext(req),
+    );
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="verification-' + documentId + '.png"',
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.send(bytes);
+  }
+  @Delete(':organizationId/verification/documents/:documentId')
+  @AuthRate('org-write')
+  removeEvidence(
+    @Req() req: AuthRequest,
+    @Param('organizationId', uuid) id: string,
+    @Param('documentId', uuid) documentId: string,
+  ) {
+    return this.approvals.removeEvidence(authenticated(req), id, documentId, auditContext(req));
   }
   @Get(':organizationId/members')
   members(

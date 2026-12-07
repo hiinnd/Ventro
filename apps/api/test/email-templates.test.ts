@@ -10,6 +10,22 @@ const { smtpAcceptance, emailFailureCode } = compiled(
 ) as typeof import('../dist/auth/email.service.js');
 
 describe('transactional email content and acceptance contracts', () => {
+  it.each(['en', 'ar'] as const)('renders organization verification statuses and escaped decision reasons: %s', locale => {
+    for (const status of ['NOT_SUBMITTED', 'PENDING', 'APPROVED', 'REJECTED', 'INFORMATION_REQUIRED', 'SUSPENDED'] as const) {
+      const mail = renderTransactionalEmail('APPROVAL_DECIDED', {
+        to: 'owner@example.test', locale, link: 'https://ventro.example/' + locale + '/organizations/62558231-0b7b-4074-b22a-29308af7e707/settings',
+        approval: { target: 'ORGANIZATION', targetId: '62558231-0b7b-4074-b22a-29308af7e707', organizationId: '62558231-0b7b-4074-b22a-29308af7e707', version: 1, status, recipientRole: 'ORGANIZER', title: 'Institutional fixture', reason: 'Institution <script>unsafe()</script> needs review' },
+      }, 'support@example.test');
+      expect(mail.html).toContain('cid:ventro-logo');
+      expect(mail.html).toContain('dir="' + (locale === 'ar' ? 'rtl' : 'ltr') + '"');
+      expect(mail.html).toContain('&lt;script&gt;');
+      expect(mail.html).not.toContain('<script>');
+      expect(mail.text).toContain('Institutional fixture');
+      expect(mail.text).toContain('needs review');
+      if (status === 'SUSPENDED') expect(mail.text).toContain(locale === 'ar' ? 'تم تعليق المؤسسة' : 'Organization suspended');
+      if (status === 'INFORMATION_REQUIRED') expect(mail.text).toContain(locale === 'ar' ? 'مطلوب معلومات إضافية' : 'Additional information required');
+    }
+  });
   it.each(['en', 'ar'] as const)(
     'renders every email kind with safe HTML, plain text, branding and direction: %s',
     (locale) => {

@@ -25,6 +25,7 @@ import {
   supportListSchema,
   approvalStatusSchema,
   approvalReviewSchema,
+  verificationSchema,
 } from '@ventro/types';
 import { authApiUrl } from '../auth/server';
 import { authCookieHeader, isSafeAuthMutation } from '../auth/routes';
@@ -91,6 +92,20 @@ export function organizationProxyTarget(resource: string, segments: string[], me
     logo,
     upload,
   });
+  if (new RegExp('^' + uuid + '/verification$').test(path) && ['GET', 'PATCH'].includes(method))
+    return route(verificationSchema);
+  if (
+    new RegExp(
+      '^' + uuid + '/verification/documents/(registration|authorization|affiliation)$',
+    ).test(path) &&
+    method === 'POST'
+  )
+    return route(verificationSchema, false, true);
+  if (
+    new RegExp('^' + uuid + '/verification/documents/' + uuid + '$').test(path) &&
+    ['GET', 'DELETE'].includes(method)
+  )
+    return { ...route(verificationSchema), privateDocument: method === 'GET' };
   if (!path && ['GET', 'POST'].includes(method))
     return route(method === 'GET' ? organizationListSchema : organizationSchema);
   if (method === 'POST' && new RegExp('^' + uuid + '/approval$').test(path))
@@ -315,6 +330,20 @@ export async function proxyOrganization(
                   ? 'Organizations temporarily unavailable'
                   : 'Request could not be completed. Check your input.';
       return NextResponse.json({ message: safe }, { status: response.status, headers: outgoing });
+    }
+    if ('privateDocument' in route && route.privateDocument) {
+      const bytes = await response.arrayBuffer();
+      if (
+        response.headers.get('content-type')?.split(';')[0] !== 'image/png' ||
+        bytes.byteLength > 2097152
+      )
+        throw new Error('Invalid private document');
+      outgoing.set('Content-Type', 'image/png');
+      outgoing.set('Content-Disposition', 'attachment; filename="verification.png"');
+      outgoing.set('Cache-Control', 'private, no-store');
+      outgoing.set('X-Content-Type-Options', 'nosniff');
+      outgoing.set('Content-Security-Policy', "default-src 'none'; sandbox");
+      return new NextResponse(bytes, { headers: outgoing });
     }
     if (route.logo) {
       const bytes = await response.arrayBuffer();

@@ -11,9 +11,16 @@ export class BillingService {
     const subscription = await tx.organizationSubscription.findUnique({
       where: { organizationId },
     });
-    const plan = effectivePlan(subscription);
+    const monetizationEnabled = this.config.get('MONETIZATION_ENABLED', { infer: true });
+    const plan = monetizationEnabled ? effectivePlan(subscription) : 'FREE';
     const catalog = this.config.get('BILLING_PLAN_LIMITS', { infer: true });
-    return { subscription, plan, limits: catalog[plan], entitlements: coreEntitlements };
+    const launchLimits = { publishedEvents: 100, members: 25, registrationsPerEvent: 5000 };
+    return {
+      subscription,
+      plan,
+      limits: monetizationEnabled ? catalog[plan] : launchLimits,
+      entitlements: coreEntitlements,
+    };
   }
   async overview(tx: Prisma.TransactionClient, organizationId: string, page = 1) {
     const policy = await this.policy(tx, organizationId);
@@ -54,12 +61,12 @@ export class BillingService {
       (await tx.event.count({ where: { organizationId, status: 'PUBLISHED' } })) >=
       limits.publishedEvents
     )
-      throw new ConflictException('Plan published event limit reached');
+      throw new ConflictException('Published event safety quota reached');
   }
   async assertMember(tx: Prisma.TransactionClient, organizationId: string) {
     const { limits } = await this.policy(tx, organizationId);
     if ((await tx.organizationMember.count({ where: { organizationId } })) >= limits.members)
-      throw new ConflictException('Plan member limit reached');
+      throw new ConflictException('Organization member safety quota reached');
   }
   // Registration already locks organization FOR SHARE then event FOR UPDATE.
   async assertRegistration(tx: Prisma.TransactionClient, organizationId: string, eventId: string) {
@@ -68,6 +75,6 @@ export class BillingService {
       (await tx.registration.count({ where: { eventId, status: 'CONFIRMED' } })) >=
       limits.registrationsPerEvent
     )
-      throw new ConflictException('Plan registration limit reached');
+      throw new ConflictException('Event registration safety quota reached');
   }
 }

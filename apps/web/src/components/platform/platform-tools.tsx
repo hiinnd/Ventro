@@ -28,6 +28,7 @@ import {
   Textarea,
 } from '@ventro/ui';
 import { BillingPanel } from './billing-panel';
+import { VerificationPanel } from '../organizations/verification-panel';
 import {
   FoundationSelect,
   copy,
@@ -45,7 +46,15 @@ type Row = {
   description?: string;
   website?: string;
   contactEmail?: string;
-  members?: { user: { id: string; name: string; email: string; status: string; emailVerifiedAt: string | null } }[];
+  members?: {
+    user: {
+      id: string;
+      name: string;
+      email: string;
+      status: string;
+      emailVerifiedAt: string | null;
+    };
+  }[];
   startsAt?: string | null;
   endsAt?: string | null;
   timezone?: string;
@@ -56,7 +65,11 @@ type Row = {
     approvalStatus: z.infer<typeof approvalStatusSchema>;
     contactEmail: string;
     website: string;
+    archivedAt?: string | null;
   };
+  category?: { name: string } | null;
+  publishedAt?: string | null;
+  _count?: { registrations?: number; reports?: number; members?: number; events?: number };
   speakers?: { name: string; title: string }[];
   media?: { digest: string }[];
   sessions?: { title: string; description: string; startsAt: string; endsAt: string }[];
@@ -82,7 +95,7 @@ type Row = {
   organizationId?: string | null;
   createdAt: string;
   subscription?: z.infer<typeof subscriptionSchema> | null;
-  event?: { title: string; slug: string };
+  event?: { title: string; slug: string; organizationId?: string; organization?: { name: string } };
 };
 type Page = { items: Row[]; total: number; page: number; pageSize: 25 };
 const resources: PlatformResource[] = [
@@ -91,7 +104,6 @@ const resources: PlatformResource[] = [
   'events',
   'reports',
   'support',
-  'subscriptions',
   'audit',
 ];
 const titles: Record<PlatformResource, [string, string]> = {
@@ -111,8 +123,16 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
     [query, setQuery] = useState(''),
     [filter, setFilter] = useState('ALL');
   const [approvalFilter, setApprovalFilter] = useState('ALL');
-  const [decision, setDecision] = useState('REJECT');
-  const [confirmed, setConfirmed] = useState(false);
+  const [publicationFilter, setPublicationFilter] = useState('ALL');
+  const [moderationFilter, setModerationFilter] = useState('ALL');
+  const [organizationFilter, setOrganizationFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [fromFilter, setFromFilter] = useState('');
+  const [toFilter, setToFilter] = useState('');
+  const [moderationAction, setModerationAction] = useState('BLOCK');
+  const [eventHistory, setEventHistory] = useState<
+    { id: string; action: string; createdAt: string }[]
+  >([]);
   const [edit, setEdit] = useState<Row>(),
     [reason, setReason] = useState(''),
     [state, setState] = useState('ACTIVE'),
@@ -133,8 +153,16 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
       '&q=' +
       encodeURIComponent(query) +
       (filter === 'ALL' ? '' : '&state=' + filter) +
-      (['organizations', 'events'].includes(resource) && approvalFilter !== 'ALL'
+      (resource === 'organizations' && approvalFilter !== 'ALL'
         ? '&approval=' + approvalFilter
+        : '') +
+      (resource === 'events'
+        ? (publicationFilter === 'ALL' ? '' : '&publication=' + publicationFilter) +
+          (moderationFilter === 'ALL' ? '' : '&moderation=' + moderationFilter) +
+          (organizationFilter ? '&organizationId=' + encodeURIComponent(organizationFilter) : '') +
+          (categoryFilter ? '&category=' + encodeURIComponent(categoryFilter) : '') +
+          (fromFilter ? '&from=' + encodeURIComponent(fromFilter + 'T00:00:00.000Z') : '') +
+          (toFilter ? '&to=' + encodeURIComponent(toFilter + 'T23:59:59.000Z') : '')
         : ''),
     schema,
     locale,
@@ -151,8 +179,18 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
     grants: t('Recorded grants', 'المنح المسجلة'),
   };
   function open(row: Row) {
-    setDecision('REJECT');
-    setConfirmed(false);
+    setModerationAction(row.moderationBlockedAt ? 'CLEAR' : 'BLOCK');
+    setEventHistory([]);
+    if (resource === 'events')
+      void foundationRequest(
+        'platform/events/' + row.id + '/inspection',
+        z.object({
+          history: z.array(z.object({ id: z.string(), action: z.string(), createdAt: z.string() })),
+        }),
+        'GET',
+      )
+        .then((result) => setEventHistory(result.history))
+        .catch(() => setEventHistory([]));
     setEdit(row);
     setReason(
       resource === 'support'
@@ -263,7 +301,7 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
           </div>
         )}
         {list.state}
-        {['organizations', 'events'].includes(resource) && (
+        {resource === 'organizations' && (
           <FoundationSelect
             label={t('Approval status', 'حالة الموافقة')}
             value={approvalFilter}
@@ -279,6 +317,48 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
                 : approvalLabel(locale, approvalStatusSchema.parse(value))
             }
           />
+        )}
+        {resource === 'events' && (
+          <div className="flex flex-wrap gap-3">
+            <FoundationSelect
+              label={t('Publication status', 'حالة النشر')}
+              value={publicationFilter}
+              options={['ALL', 'DRAFT', 'PUBLISHED', 'UNPUBLISHED', 'CANCELLED']}
+              locale={locale}
+              onChange={setPublicationFilter}
+            />
+            <FoundationSelect
+              label={t('Moderation status', 'حالة المراجعة')}
+              value={moderationFilter}
+              options={['ALL', 'BLOCKED', 'UNBLOCKED']}
+              locale={locale}
+              onChange={setModerationFilter}
+            />
+            <Input
+              aria-label={t('Organization ID', 'معرّف المؤسسة')}
+              placeholder={t('Organization ID', 'معرّف المؤسسة')}
+              value={organizationFilter}
+              onChange={(e) => setOrganizationFilter(e.target.value)}
+            />
+            <Input
+              aria-label={t('Category', 'الفئة')}
+              placeholder={t('Category', 'الفئة')}
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+            />
+            <Input
+              aria-label={t('From date', 'من تاريخ')}
+              type="date"
+              value={fromFilter}
+              onChange={(e) => setFromFilter(e.target.value)}
+            />
+            <Input
+              aria-label={t('To date', 'إلى تاريخ')}
+              type="date"
+              value={toFilter}
+              onChange={(e) => setToFilter(e.target.value)}
+            />
+          </div>
         )}
         {action.notice}
         {list.data && (
@@ -307,7 +387,7 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
                     </TableCell>
                     <TableCell>
                       <div className="grid gap-2 break-words">
-                        {row.approvalStatus && (
+                        {resource === 'organizations' && row.approvalStatus && (
                           <Badge>{approvalLabel(locale, row.approvalStatus)}</Badge>
                         )}
                         {row.approvalReason && <p>{row.approvalReason}</p>}
@@ -321,6 +401,16 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
                         )}
                         {resource === 'events' && (
                           <p>
+                            {row.organization?.name} ·{' '}
+                            {row.category?.name ?? t('No category', 'دون فئة')} ·{' '}
+                            {t('Registrations', 'التسجيلات')}: {row._count?.registrations ?? 0} ·{' '}
+                            {t('Reports', 'البلاغات')}: {row._count?.reports ?? 0}
+                            <br />
+                            {row.publishedAt &&
+                              new Date(row.publishedAt).toLocaleString(
+                                locale === 'ar' ? 'ar-JO' : 'en-JO',
+                              )}
+                            <br />
                             {row.moderationBlockedAt
                               ? t('Blocked by platform', 'موقوفة من المنصة')
                               : t('No moderation block', 'لا يوجد إيقاف بالمراجعة')}
@@ -350,12 +440,15 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
                           </p>
                         )}
                         {resource === 'reports' && row.event && (
-                          <a
-                            className="ui-focus underline"
-                            href={'/' + locale + '/events/' + row.event.slug}
-                          >
-                            {t('View event', 'عرض الفعالية')}
-                          </a>
+                          <>
+                            <p>{row.event.organization?.name}</p>
+                            <a
+                              className="ui-focus underline"
+                              href={'/' + locale + '/events/' + row.event.slug}
+                            >
+                              {t('View event', 'عرض الفعالية')}
+                            </a>
+                          </>
                         )}
                         {resource === 'audit' && (
                           <>
@@ -447,7 +540,16 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
                 )}
                 <p className="whitespace-pre-wrap break-words">{edit.description}</p>
                 <p>{edit.contactEmail ?? edit.organization?.contactEmail}</p>
-                {edit.members?.map(({ user }) => <p key={user.id}>{t('Owner: ', 'المالك: ')}{user.name} — {user.email} · {user.emailVerifiedAt ? t('Email confirmed', 'البريد مؤكّد') : t('Email unconfirmed', 'البريد غير مؤكّد')} · {statusLabel(locale, user.status)}</p>)}
+                {edit.members?.map(({ user }) => (
+                  <p key={user.id}>
+                    {t('Owner: ', 'المالك: ')}
+                    {user.name} — {user.email} ·{' '}
+                    {user.emailVerifiedAt
+                      ? t('Email confirmed', 'البريد مؤكّد')
+                      : t('Email unconfirmed', 'البريد غير مؤكّد')}{' '}
+                    · {statusLabel(locale, user.status)}
+                  </p>
+                ))}
                 <p className="break-all">{edit.website ?? edit.organization?.website}</p>
                 {edit.organization && (
                   <p>
@@ -485,68 +587,19 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
                     {field.required ? ' *' : ''}
                   </p>
                 ))}
-                {edit.approvalStatus === 'PENDING' && (
-                  <form
-                    className="workspace-form"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void action.run(async () => {
-                        await foundationRequest(
-                          'platform/' + resource + '/' + edit.id + '/approval',
-                          z.object({ approvalStatus: approvalStatusSchema }),
-                          'PATCH',
-                          {
-                            decision,
-                            version: edit.approvalVersion,
-                            reason,
-                            confirmed,
-                          },
-                        );
-                        setEdit(undefined);
-                        list.refresh();
-                        stats.refresh();
-                        onChange?.();
-                      });
+                {resource === 'organizations' && (
+                  <VerificationPanel
+                    key={edit.id}
+                    organizationId={edit.id}
+                    locale={locale}
+                    admin
+                    onChange={() => {
+                      setEdit(undefined);
+                      list.refresh();
+                      stats.refresh();
+                      onChange?.();
                     }}
-                  >
-                    <FoundationSelect
-                      label={t('Review decision', 'قرار المراجعة')}
-                      value={decision}
-                      onChange={setDecision}
-                      locale={locale}
-                      options={['REJECT', 'APPROVE']}
-                      disabled={action.pending}
-                      optionLabel={(value) =>
-                        value === 'REJECT'
-                          ? t('Request corrections', 'طلب تعديلات')
-                          : t('Approve request', 'الموافقة على الطلب')
-                      }
-                    />
-                    <FormField label={t('Review reason', 'سبب القرار')} required>
-                      <Textarea
-                        required
-                        minLength={5}
-                        maxLength={500}
-                        value={reason}
-                        onChange={(event) => setReason(event.target.value)}
-                      />
-                    </FormField>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        required
-                        checked={confirmed}
-                        onChange={(event) => setConfirmed(event.target.checked)}
-                      />
-                      {t(
-                        'I checked the organization identity and submitted details.',
-                        'راجعت هوية المؤسسة والتفاصيل المقدّمة.',
-                      )}
-                    </label>
-                    <Button disabled={action.pending || !confirmed}>
-                      {t('Confirm review decision', 'تأكيد قرار المراجعة')}
-                    </Button>
-                  </form>
+                  />
                 )}
               </div>
             )}
@@ -565,7 +618,7 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
                     body = { archived: !edit.archivedAt, reason };
                   } else if (resource === 'events') {
                     path += '/moderation';
-                    body = { blocked: !edit.moderationBlockedAt, reason };
+                    body = { action: moderationAction, reason };
                   } else if (resource === 'subscriptions')
                     body = {
                       plan,
@@ -644,17 +697,26 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
                 </p>
               )}
               {resource === 'events' && (
-                <p>
-                  {edit.moderationBlockedAt
-                    ? t(
-                        'Remove the moderation block. The organizer must publish again.',
-                        'إزالة إيقاف المراجعة. يلزم أن ينشر المنظّم الفعالية مجددًا.',
-                      )
-                    : t(
-                        'Unpublish and block organizer republishing until review is cleared.',
-                        'إلغاء النشر ومنع المنظّم من إعادة النشر حتى رفع الإيقاف.',
-                      )}
-                </p>
+                <>
+                  <div aria-label={t('Publication history', 'سجل النشر')}>
+                    <strong>{t('Publication history', 'سجل النشر')}</strong>
+                    {eventHistory.map((entry) => (
+                      <p key={entry.id}>
+                        {entry.action} ·{' '}
+                        {new Date(entry.createdAt).toLocaleString(
+                          locale === 'ar' ? 'ar-JO' : 'en-JO',
+                        )}
+                      </p>
+                    ))}
+                  </div>
+                  <FoundationSelect
+                    label={t('Moderation action', 'إجراء المراجعة')}
+                    value={moderationAction}
+                    options={['HIDE', 'BLOCK', 'SUSPEND', 'CANCEL', 'CLEAR']}
+                    locale={locale}
+                    onChange={setModerationAction}
+                  />
+                </>
               )}
               <FormField
                 label={

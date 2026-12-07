@@ -1,5 +1,6 @@
 'use client';
 import { approvalLabel } from '../../lib/organizations/approval-label';
+import { VerificationPanel } from './verification-panel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WorkspaceLink as Link } from './workspace-link';
 import Image from 'next/image';
@@ -634,7 +635,7 @@ export function OrganizationProfile({
           <Badge>{roleLabel(locale, organization.role)}</Badge>
           <Badge>{approvalLabel(locale, organization.approvalStatus)}</Badge>
           {organization.role === 'OWNER' &&
-            !['PENDING', 'APPROVED'].includes(organization.approvalStatus) && (
+            !['PENDING', 'APPROVED', 'SUSPENDED'].includes(organization.approvalStatus) && (
               <Button
                 variant="outline"
                 disabled={action.pending}
@@ -665,8 +666,8 @@ export function OrganizationProfile({
           {organization && organization.approvalStatus !== 'APPROVED' && (
             <p className="workspace-muted">
               {t(
-                'Save a description of at least 20 characters, a public reference website and a contact email before requesting approval. Public events require administrator approval.',
-                'احفظ وصفًا من 20 حرفًا على الأقل، ورابطًا عامًا للتعريف بالمؤسسة وبريدًا للتواصل، ثم اطلب الموافقة. نشر الفعاليات يتطلب موافقة الإدارة.',
+                'Save the organization profile, verification details and required institutional evidence before requesting approval. Organizer operations require organization approval.',
+                'احفظ ملف المؤسسة وبيانات التوثيق والإثبات المؤسسي المطلوب قبل طلب الموافقة. العمليات التنظيمية تتطلب توثيق المؤسسة.',
               )}
             </p>
           )}
@@ -898,6 +899,14 @@ export function OrganizationProfile({
             </p>
           </div>
         </Card>
+      )}
+      {organization && organization.role === 'OWNER' && (
+        <VerificationPanel
+          locale={locale}
+          organizationId={organization.id}
+          slug={organization.slug}
+          onChange={async () => onChange(await api(path, organizationSchema))}
+        />
       )}
       {organization && organization.role === 'OWNER' && (
         <BillingPanel locale={locale} organizationId={organization.id} />

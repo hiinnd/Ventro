@@ -1,5 +1,10 @@
 # Project state
 
+## Organization verification update — 2026-12-07
+
+Current business rules: [ORGANIZATION_VERIFICATION.md](ORGANIZATION_VERIFICATION.md). Exact tests, migration preservation evidence, changed files and remaining gates: [ORGANIZATION_VERIFICATION_QA.md](ORGANIZATION_VERIFICATION_QA.md). Ordinary attendees require no admin approval; restricted organizer operations require an approved organization. No per-event approval queue or paid transactions. Historical QA below does not substitute for the new verification ledger, and this update does not certify an external production launch.
+
+
 ## Current acceptance — Phase 12, 2026-12-04
 
 **External pilot/public launch: BLOCKED.** The authoritative current execution ledger, feature boundaries, exact file changes and failed attempts are in [PHASE12_FINAL_QA.md](PHASE12_FINAL_QA.md). Older phase entries below are historical, not a substitute for current acceptance.

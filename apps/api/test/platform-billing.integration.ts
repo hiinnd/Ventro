@@ -163,6 +163,7 @@ describe('Phase 9 platform administration and billing foundation on two real API
     Object.assign(process.env, {
       DATABASE_URL: url.href,
       NODE_ENV: 'test',
+      MONETIZATION_ENABLED: 'true', // Preserve coverage of future plan limits; free launch is tested separately.
       WEB_ORIGINS: origin,
       AUTH_APP_URL: origin,
       AUTH_RATE_NAMESPACE: 'phase9-it-' + run,
@@ -500,7 +501,7 @@ describe('Phase 9 platform administration and billing foundation on two real API
       (await call(owner, 'get', `organizations/${org.id}/billing`).expect(200)).body.plan,
     ).toBe('FREE');
   });
-  it('serializes competing administrator approvals across two API processes at the plan boundary', async () => {
+  it('serializes competing publications across two API processes at the plan boundary', async () => {
     const org = await organization();
     await event(org.id, true);
     const first = await event(org.id),
@@ -509,25 +510,7 @@ describe('Phase 9 platform administration and billing foundation on two real API
       call(owner, 'post', `organizations/${org.id}/events/${first.id}/publish`, {}, 0),
       call(owner, 'post', `organizations/${org.id}/events/${second.id}/publish`, {}, 1),
     ]);
-    expect(requests.map((response) => response.status)).toEqual([200, 200]);
-    const revisions = await db.event.findMany({ where: { id: { in: [first.id, second.id] } } });
-    const responses = await Promise.all(
-      revisions.map((event, index) =>
-        call(
-          operator,
-          'patch',
-          'platform/events/' + event.id + '/approval',
-          {
-            decision: 'APPROVE',
-            version: event.approvalVersion,
-            confirmed: true,
-            reason: 'Competing isolated publication reviewed',
-          },
-          index,
-        ),
-      ),
-    );
-    expect(responses.map((x) => x.status).sort()).toEqual([200, 409]);
+    expect(requests.map((response) => response.status).sort()).toEqual([200, 409]);
     expect(await db.event.count({ where: { organizationId: org.id, status: 'PUBLISHED' } })).toBe(
       2,
     );
