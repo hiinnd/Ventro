@@ -347,6 +347,10 @@ describe('Phase 9 platform administration and billing foundation on two real API
   it('blocks publication and registration during moderation, then requires organizer republication', async () => {
     const org = await organization(),
       e = await event(org.id, true);
+    await call(participant, 'post', 'events/' + e.slug + '/registrations', {
+      registrationType: 'ACCOUNT',
+      answers: {},
+    }).expect(201);
     await call(owner, 'patch', 'platform/events/' + e.id + '/moderation', {
       blocked: true,
       reason: 'Owner cannot moderate platform',
@@ -355,6 +359,16 @@ describe('Phase 9 platform administration and billing foundation on two real API
       blocked: true,
       reason: 'Reported event under review',
     }).expect(200);
+    expect(await db.notification.count({
+      where: { eventId: e.id, userId: participant.id, kind: 'EVENT_UPDATED' },
+    })).toBe(1);
+    await call(operator, 'patch', 'platform/events/' + e.id + '/moderation', {
+      blocked: true,
+      reason: 'Reported event under review',
+    }).expect(200);
+    expect(await db.notification.count({
+      where: { eventId: e.id, userId: participant.id, kind: 'EVENT_UPDATED' },
+    })).toBe(1);
     await call(owner, 'post', `organizations/${org.id}/events/${e.id}/publish`).expect(409);
     await enroll(e.slug, 'blocked-' + run + '@example.test').expect(404);
     await expect(

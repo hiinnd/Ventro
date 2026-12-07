@@ -11,6 +11,7 @@ import { Button, EmptyState, Input } from '@ventro/ui';
 import { text } from '../../lib/marketing/site';
 import {
   DashboardFailure,
+  DashboardRequestError,
   DashboardSkeleton,
   dashboardRequest,
   useDashboardData,
@@ -70,12 +71,20 @@ export function CheckInPanel({
       );
       setCredential('');
       dashboard.refresh();
-    } catch {
+    } catch (error) {
+      const failure = error instanceof DashboardRequestError ? error : null;
       setMessage(
-        t(
-          'Ticket could not be checked in. It may be invalid, revoked, or already used.',
-          'تعذر تسجيل دخول التذكرة. قد تكون غير صالحة أو ملغاة أو مستخدمة مسبقًا.',
-        ),
+        failure?.detail?.includes('already scanned') || failure?.detail?.includes('already checked in')
+          ? t('Already used: this ticket has been checked in.', 'مستخدمة مسبقًا: تم تسجيل دخول هذه التذكرة.')
+          : failure?.detail === 'Ticket is revoked or inactive'
+            ? t('Cancelled or revoked: this ticket cannot be used.', 'ملغاة أو مسحوبة: لا يمكن استخدام هذه التذكرة.')
+            : failure?.detail === 'Event is not open for check-in'
+              ? t('This event is cancelled or unavailable for check-in.', 'هذه الفعالية ملغاة أو غير متاحة لتسجيل الدخول.')
+              : failure?.status === 404 || failure?.status === 400
+                ? t('Invalid ticket for the selected event.', 'التذكرة غير صالحة للفعالية المحددة.')
+                : failure?.status === 401 || failure?.status === 403
+                  ? t('You are not authorized to check in attendees.', 'ليست لديك صلاحية تسجيل دخول الحضور.')
+                  : t('Check-in could not be completed. Please try again.', 'تعذّر إكمال تسجيل الدخول. حاول مجددًا.'),
       );
     } finally {
       scanInFlight.current = false;

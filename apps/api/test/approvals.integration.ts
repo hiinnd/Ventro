@@ -362,6 +362,13 @@ describe('verified admin provisioning and publication approvals, real isolated P
     expect(responses.every((r) => r.body.status === 'PUBLISHED')).toBe(true);
     expect(responses.every((r) => r.body.approvalStatus === 'NOT_SUBMITTED')).toBe(true);
     expect(await db.notification.count({ where: { eventId, kind: 'EVENT_UPDATED' } })).toBe(1);
+    const publicationNotice = await db.notification.findFirstOrThrow({
+      where: { eventId, kind: 'EVENT_UPDATED' },
+    });
+    expect(publicationNotice.actionUrl).toBe('/en/platform?eventId=' + eventId);
+    const inbox = await call(adminCookie, 'get', 'notifications?limit=25').expect(200);
+    expect(inbox.body.items.find((item: { id: string }) => item.id === publicationNotice.id)?.actionUrl)
+      .toBe(publicationNotice.actionUrl);
     await call('', 'get', 'events/' + slug + '/registration-form').expect(200);
     await decide('events', eventId, 0).then((r) => expect(r.status).toBe(409));
     const published = await call('', 'get', 'events/' + slug).expect(200);

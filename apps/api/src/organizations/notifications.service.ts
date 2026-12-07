@@ -63,18 +63,24 @@ export class NotificationsService {
       });
       const unreadCount = await tx.notification.count({ where: { ...where, readAt: null } });
       return {
-        items: rows.slice(0, query.limit).map((row) => ({
-          ...row,
-          createdAt: row.createdAt.toISOString(),
-          readAt: row.readAt?.toISOString() ?? null,
-          emailedAt: row.emailedAt?.toISOString() ?? null,
-          actionUrl:
-            /^\/(en|ar)\/(tickets|registrations|invitations|platform|dashboard\/events|organizations\/[a-f0-9-]{36}\/settings|certificates\/verify\/[a-f0-9-]{36})$/.test(
-              row.actionUrl,
-            )
-              ? row.actionUrl
-              : '',
-        })),
+        items: rows.slice(0, query.limit).map((row) => {
+          const actionUrl =
+            /^\/(en|ar)\/platform$/.test(row.actionUrl) && row.eventId
+              ? row.actionUrl + '?eventId=' + row.eventId
+              : row.actionUrl;
+          return {
+            ...row,
+            createdAt: row.createdAt.toISOString(),
+            readAt: row.readAt?.toISOString() ?? null,
+            emailedAt: row.emailedAt?.toISOString() ?? null,
+            actionUrl:
+              /^\/(en|ar)\/(tickets|registrations|invitations|platform(?:\?eventId=[a-f0-9-]{36})?|dashboard\/events|organizations\/[a-f0-9-]{36}\/settings|certificates\/verify\/[a-f0-9-]{36})$/.test(
+                actionUrl,
+              )
+                ? actionUrl
+                : '',
+          };
+        }),
         nextCursor: rows.length > query.limit ? rows[query.limit - 1]!.id : null,
         unreadCount,
         generatedAt: now.toISOString(),

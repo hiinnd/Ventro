@@ -48,6 +48,11 @@ describe('owned ticket PDF text and QR preservation', () => {
     expect(await download('en', false, 'أحمد VENTRO')).toContain('IBMPlexSansArabic');
   });
   it('omits the QR image from a revoked owned ticket', async () => {
-    expect(await download('ar', true)).not.toContain('/Subtype /Image');
+    const active = await download('ar');
+    const revoked = await download('ar', true);
+    expect(active.match(/\/Subtype \/Image/g)?.length).toBeGreaterThan(
+      revoked.match(/\/Subtype \/Image/g)?.length ?? 0,
+    );
+    expect(revoked).toContain('/Subtype /Image'); // Official VENTRO logo remains visible.
   });
 });

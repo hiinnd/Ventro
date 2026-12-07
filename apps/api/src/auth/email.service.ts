@@ -373,7 +373,7 @@ export class EmailService implements OnModuleInit, OnModuleDestroy {
     });
     if (
       !registration ||
-      registration.event.organization.archivedAt ||
+      (registration.event.organization.archivedAt && kind !== 'EVENT_CANCELLED') ||
       (registration.user && registration.user.status !== 'ACTIVE')
     )
       return null;

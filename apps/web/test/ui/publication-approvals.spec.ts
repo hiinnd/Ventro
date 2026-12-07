@@ -269,6 +269,17 @@ for (const locale of ['en', 'ar'])
             (notice) => notice.eventId === draft.id && notice.kind === 'EVENT_UPDATED',
           ),
         ).toHaveLength(1);
+        await admin.goto('/' + locale + '/platform');
+        await admin.getByRole('button', { name: t('Notifications', 'الإشعارات') }).click();
+        await admin
+          .getByRole('article')
+          .filter({ hasText: title })
+          .getByRole('link', { name: t('Open notification', 'فتح الإشعار') })
+          .click();
+        await expect(admin).toHaveURL(new RegExp('/' + locale + '/platform\\?eventId=' + draft.id));
+        await expect(admin.getByRole('dialog')).toContainText(title);
+        await expect(admin.getByRole('dialog')).toContainText(t('Registrations', 'التسجيلات'));
+        await admin.getByRole('dialog').getByRole('button', { name: t('Close dialog', 'إغلاق النافذة') }).click();
         const recipient = await db.user.findUniqueOrThrow({
           where: { email: actors[locale]!.admin },
         });

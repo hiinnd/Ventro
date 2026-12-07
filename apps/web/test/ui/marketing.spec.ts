@@ -206,7 +206,7 @@ test('mobile navigation, URL-based language, and theme preferences survive navig
   await audit(page);
   await page
     .getByRole('navigation', { name: 'Mobile navigation' })
-    .getByRole('link', { name: 'Pricing' })
+    .getByRole('link', { name: 'Free events' })
     .click();
   await expect(page).toHaveURL('/en/pricing');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -248,7 +248,7 @@ test('contact brief validates locally, copies real text, and makes no submission
   await page.getByRole('button', { name: 'Prepare my brief' }).click();
   await expect(page.getByText('Your brief is ready locally. It has not been sent.')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Prepared brief' })).toHaveValue(
-    /Proposed package: grow/,
+    /Event request: grow/,
   );
   await page.getByRole('button', { name: 'Copy brief', exact: true }).click();
   await expect(page.getByText('Brief copied', { exact: true })).toBeVisible();

@@ -105,7 +105,7 @@ export async function notifyPublishedEventChange(
               ? 'تم تحديث فعالية منشورة'
               : 'Published event updated',
         body: event.title,
-        actionUrl: '/' + (ar ? 'ar' : 'en') + '/platform',
+        actionUrl: '/' + (ar ? 'ar' : 'en') + '/platform?eventId=' + id,
         dedupeKey,
       },
     });

@@ -1,7 +1,6 @@
 {
   "extends": "@ventro/config/typescript/next",
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     },

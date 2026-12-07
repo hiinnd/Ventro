@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useId, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { z } from 'zod';
 import {
   deliveryHistorySchema,
@@ -49,6 +50,8 @@ export function useNotificationSummary(organizationId?: string) {
 }
 export function NotificationCenter({ locale }: { locale: Locale }) {
   const [open, setOpen] = useState(false);
+  const eventId = useSearchParams().get('eventId');
+  useEffect(() => setOpen(false), [eventId]);
   const summary = useNotificationSummary();
   const t = (en: string, ar: string) => text(locale, en, ar);
   return (
@@ -280,7 +283,11 @@ export function NotificationInbox({
               )}
               {list.data.items.map((item) => (
                 <article key={item.id} className="dash-panel break-words">
-                  <h3>{labels[item.kind]}</h3>
+                  <h3>
+                    {item.kind === 'EVENT_UPDATED' && item.actionUrl.includes('/platform')
+                      ? item.title
+                      : labels[item.kind]}
+                  </h3>
                   <p>{item.body}</p>
                   <p className="dash-small-muted">
                     <time dateTime={item.createdAt}>{date(item.createdAt)}</time> ·{' '}

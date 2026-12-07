@@ -1,7 +1,8 @@
 'use client';
 import { approvalLabel } from '../../lib/organizations/approval-label';
 import Image from 'next/image';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import {
   platformListSchemas,
@@ -115,8 +116,12 @@ const titles: Record<PlatformResource, [string, string]> = {
   subscriptions: ['Subscriptions', 'الاشتراكات'],
   audit: ['Audit log', 'سجل التدقيق'],
 };
+const eventInspectionSchema = platformListSchemas.events.shape.items.element.extend({
+  history: z.array(z.object({ id: z.string(), action: z.string(), createdAt: z.string() })),
+});
 
 export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?: () => void }) {
+  const requestedEventId = useSearchParams().get('eventId');
   const [resource, setResource] = useState<PlatformResource>('users'),
     [page, setPage] = useState(1),
     [search, setSearch] = useState(''),
@@ -167,6 +172,20 @@ export function PlatformTools({ locale, onChange }: { locale: Locale; onChange?:
     schema,
     locale,
   );
+  useEffect(() => {
+    if (!requestedEventId || !z.uuid().safeParse(requestedEventId).success) return;
+    setResource('events');
+    void foundationRequest(
+      'platform/events/' + requestedEventId + '/inspection',
+      eventInspectionSchema,
+      'GET',
+    ).then((event) => {
+      setEdit(event);
+      setEventHistory(event.history);
+      setModerationAction(event.moderationBlockedAt ? 'CLEAR' : 'BLOCK');
+      setReason('');
+    }).catch(() => {});
+  }, [requestedEventId]);
   const statNames = {
     users: t('Users', 'المستخدمون'),
     activeUsers: t('Active accounts', 'الحسابات النشطة'),

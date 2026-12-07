@@ -713,8 +713,10 @@
 .c-ticket-demo {
   padding: 1.8rem;
   width: 100%;
-  background: var(--muted);
+  background: linear-gradient(145deg, var(--card), var(--muted));
+  border: 1px solid var(--border);
   border-radius: 1rem;
+  box-shadow: 0 18px 42px -32px rgb(16 27 53 / 42%);
 }
 .c-ticket-demo h3 {
   margin-block: 1rem 0.5rem;
@@ -750,6 +752,7 @@
   color: #101b35;
   border: 2px solid var(--accent);
   border-radius: 1rem;
+  box-shadow: 0 16px 32px -22px rgb(16 27 53 / 55%);
 }
 .c-scanner .c-qr {
   width: 100%;
@@ -833,6 +836,8 @@
   border: 1px solid var(--accent);
   padding: 1.5rem;
   position: relative;
+  background: linear-gradient(155deg, var(--card), color-mix(in srgb, var(--lavender) 8%, var(--card)));
+  box-shadow: 0 22px 50px -34px rgb(16 27 53 / 48%);
 }
 .c-certificate-rule {
   height: 1px;
@@ -883,6 +888,7 @@
   width: 100%;
   border-block: 1px solid var(--border);
   padding-block: 1.5rem;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--lavender) 6%, transparent), transparent 75%);
 }
 .c-history-line {
   width: 3px;
@@ -940,6 +946,8 @@
   padding: 0.75rem;
   border-radius: 0.5rem;
   background: var(--muted);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 24px -23px rgb(16 27 53 / 40%);
 }
 .c-dashboard-summary span {
   font-size: 0.75rem;
@@ -1145,15 +1153,6 @@
   }
   .c-story-steps button {
     padding-block: 0.5rem;
-  }
-}
-@supports (animation-timeline: view()) {
-  @media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
-    .c-gallery-image img {
-      animation: c-image-drift linear both;
-      animation-timeline: view();
-      animation-range: entry 0% exit 100%;
-    }
   }
 }
 @media (max-width: 1099px) {
@@ -1475,14 +1474,6 @@
     transform: translateY(95px);
   }
 }
-@keyframes c-image-drift {
-  from {
-    transform: scale(1.08) translateY(-2%);
-  }
-  to {
-    transform: scale(1.08) translateY(2%);
-  }
-}
 @keyframes c-light-breathe {
   from {
     opacity: 0.6;
@@ -1528,33 +1519,9 @@
     translate: 0 -9px;
   }
 }
-@keyframes ventro-gallery-pan {
-  from {
-    transform: scale(1.07) translateY(-1.5%);
-  }
-  to {
-    transform: scale(1.07) translateY(1.5%);
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
   .marketing .c-hero-photo > img {
     animation: ventro-photo-breathe 4.5s ease-in-out 1;
-  }
-  .c-floating-ticket,
-  .c-qr-sculpture {
-    animation: ventro-ticket-float 4s ease-in-out 1;
-  }
-  .c-qr-sculpture {
-    animation-duration: 4.8s;
-  }
-}
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .c-gallery-image img {
-      animation: ventro-gallery-pan linear both;
-      animation-timeline: view();
-      animation-range: entry 0% exit 100%;
-    }
   }
 }
 
@@ -1773,10 +1740,7 @@
   }
 }
 
-/* ========================================
-   VENTRO — Horizontal Scroll Parallax
-   Motion Update 10
-======================================== */
+/* One scroll-driven crop per gallery image; the image frame handles pointer motion. */
 
 @keyframes ventro-gallery-drift-right {
   from {
@@ -1800,10 +1764,6 @@
 
 @supports (animation-timeline: view()) {
   @media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
-    .marketing .c-gallery-card {
-      overflow: hidden;
-    }
-
     .marketing .c-gallery-image img {
       animation: ventro-gallery-drift-right linear both;
 

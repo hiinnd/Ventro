@@ -114,24 +114,36 @@ export class PlatformService {
       const event = await tx.event.findUnique({
         where: { id },
         select: {
+          ...approvalSelect,
           id: true,
           organizationId: true,
           title: true,
           description: true,
           slug: true,
+          createdAt: true,
           status: true,
           visibility: true,
           startsAt: true,
           endsAt: true,
+          timezone: true,
+          locationType: true,
+          venue: true,
+          onlineUrl: true,
           publishedAt: true,
           capacity: true,
           moderationBlockedAt: true,
           moderationReason: true,
           organization: {
-            select: { id: true, name: true, approvalStatus: true, archivedAt: true },
+            select: { id: true, name: true, approvalStatus: true, archivedAt: true, contactEmail: true, website: true },
           },
           category: { select: { name: true } },
           _count: { select: { registrations: true, reports: true } },
+          speakers: { select: { name: true, title: true } },
+          media: { where: { kind: 'COVER' }, select: { digest: true } },
+          sessions: { select: { title: true, description: true, startsAt: true, endsAt: true } },
+          registrationForm: {
+            select: { fields: { select: { label: true, type: true, required: true } } },
+          },
         },
       });
       if (!event) throw new NotFoundException('Event not found');
@@ -510,6 +522,35 @@ export class PlatformService {
           },
         });
         await this.emails.enqueueCampaign(tx, id, 'EVENT_CANCELLED', 'platform-moderation');
+      }
+      if (blocked) {
+        const attendees = await tx.registration.findMany({
+          where: {
+            eventId: id,
+            status: 'CONFIRMED',
+            userId: { not: null },
+            user: { status: 'ACTIVE' },
+          },
+          select: { userId: true, user: { select: { locale: true } } },
+        });
+        for (const attendee of attendees) {
+          if (!attendee.userId || !attendee.user) continue;
+          const ar = attendee.user.locale === 'ar';
+          await tx.notification.create({
+            data: {
+              userId: attendee.userId,
+              organizationId: initial.organizationId,
+              eventId: id,
+              kind: 'EVENT_UPDATED',
+              title: ar ? 'الفعالية غير متاحة مؤقتًا' : 'Event temporarily unavailable',
+              body: ar
+                ? 'تم إيقاف الفعالية مؤقتًا. تسجيلك محفوظ؛ تابع الإشعارات للمستجدات.'
+                : 'This event is temporarily unavailable. Your registration is preserved; watch for updates.',
+              actionUrl: '/' + (ar ? 'ar' : 'en') + '/registrations',
+              dedupeKey: 'moderation-attendee:' + id + ':' + action + ':' + now.getTime() + ':' + attendee.userId,
+            },
+          });
+        }
       }
       const owners = await tx.organizationMember.findMany({
         where: {

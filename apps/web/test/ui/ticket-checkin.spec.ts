@@ -180,7 +180,7 @@ for (const locale of ['en', 'ar'] as const) {
       await expect(
         page
           .getByRole('status')
-          .filter({ hasText: t('could not be checked in', 'تعذر تسجيل دخول') }),
+          .filter({ hasText: t('Invalid ticket', 'التذكرة غير صالحة') }),
       ).toBeVisible();
       const start = page.getByRole('button', {
         name: t('Scan with camera', 'المسح بالكاميرا'),

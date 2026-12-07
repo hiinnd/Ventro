@@ -59,6 +59,7 @@ import { text } from '../../lib/marketing/site';
 import type { WorkspaceView } from './workspace-screen';
 import { PlatformTools } from '../platform/platform-tools';
 import { BillingPanel } from '../platform/billing-panel';
+import { NotificationCenter } from '../notifications/inbox';
 
 const messageSchema = z.object({ message: z.string() });
 class WorkspaceError extends Error {
@@ -1390,6 +1391,7 @@ function PlatformDirectory({ locale }: { locale: Locale }) {
           )}
         </p>
       </Card>
+      <NotificationCenter locale={locale} />
       <PlatformTools locale={locale} onChange={list.refresh} />
       {list.state}
       {list.data?.items.length === 0 && (

@@ -24,6 +24,7 @@ const origin = 'http://127.0.0.1:3000';
 const password = 'Registration test password ' + run;
 type Actor = { id: string; email: string; cookie: string };
 let administrative: Client;
+let databaseCreated = false;
 let db: InstanceType<typeof PrismaService>;
 let api: ChildProcess | undefined;
 let baseUrl = '';
@@ -147,6 +148,7 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
     administrative = new Client({ connectionString: url.href });
     await administrative.connect();
     await administrative.query('CREATE DATABASE "' + databaseName + '"');
+    databaseCreated = true;
     url.pathname = '/' + databaseName;
     Object.assign(process.env, {
       NODE_ENV: 'test',
@@ -225,8 +227,8 @@ describe('dynamic registration integration with an isolated PostgreSQL database'
       });
     }
     await db?.onModuleDestroy();
-    await administrative?.query('DROP DATABASE IF EXISTS "' + databaseName + '" WITH (FORCE)');
-    await administrative?.end();
+    if (databaseCreated) await administrative.query('DROP DATABASE IF EXISTS "' + databaseName + '" WITH (FORCE)');
+    if (administrative) await administrative.end().catch(() => {});
   }, 30_000);
 
   it('protects optional AI endpoints and reports disabled configuration without generation', async () => {

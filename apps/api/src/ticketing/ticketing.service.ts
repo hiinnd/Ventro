@@ -1,7 +1,9 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { toBuffer } from 'qrcode';
+import sharp from 'sharp';
 import { pdfParagraph } from '../common/pdf-text';
 import type { AuthContext } from '../auth/auth.service';
 import { AuditService, type AuditContext } from '../auth/audit.service';
@@ -103,6 +105,11 @@ export class TicketingService {
       margin: 1,
       errorCorrectionLevel: 'M',
     });
+    const logo = await sharp(await readFile(join(__dirname, '../assets/ventro-logo.svg')))
+      .resize({ width: 465 })
+      .flatten({ background: '#101B35' })
+      .jpeg({ quality: 90 })
+      .toBuffer();
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({ size: 'A4', margin: 54 });
       const chunks: Buffer[] = [];
@@ -116,9 +123,10 @@ export class TicketingService {
       );
       const text = (value: string, size: number, technicalValue?: string) =>
         pdfParagraph(doc, value, size, '#252B42', locale, technicalValue, 'left');
-      doc.fillColor('#101B35').fontSize(28).text('VENTRO');
-      doc.fillColor('#252B42').fontSize(12).text('Every Event. Beyond the Moment.');
-      doc.moveDown(3);
+      doc.rect(54, 54, 487, 100).fill('#101B35');
+      doc.image(logo, 72, 68, { width: 190 });
+      doc.fillColor('#9B8CFF').fontSize(10).text('Every Event. Beyond the Moment.', 72, 122);
+      doc.y = 184;
       pdfParagraph(doc, ticket.registration.event.title, 24, '#101B35', locale, undefined, 'left');
       doc.moveDown();
       text((locale === 'ar' ? 'المشارك: ' : 'Attendee: ') + ticket.registration.attendeeName, 14);

@@ -15,7 +15,7 @@ describe('transactional email content and acceptance contracts', () => {
       const mail = renderTransactionalEmail('APPROVAL_DECIDED', {
         to: 'owner@example.test', locale, link: 'https://ventro.example/' + locale + '/organizations/62558231-0b7b-4074-b22a-29308af7e707/settings',
         approval: { target: 'ORGANIZATION', targetId: '62558231-0b7b-4074-b22a-29308af7e707', organizationId: '62558231-0b7b-4074-b22a-29308af7e707', version: 1, status, recipientRole: 'ORGANIZER', title: 'Institutional fixture', reason: 'Institution <script>unsafe()</script> needs review' },
-      }, 'support@example.test');
+      }, 'support@example.test', { qr: false, cover: false });
       expect(mail.html).toContain('cid:ventro-logo');
       expect(mail.html).toContain('dir="' + (locale === 'ar' ? 'rtl' : 'ltr') + '"');
       expect(mail.html).toContain('&lt;script&gt;');

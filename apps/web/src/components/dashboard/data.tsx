@@ -5,7 +5,7 @@ import { Button, ErrorState, Pagination, Skeleton } from '@ventro/ui';
 import type { Locale } from '@ventro/types';
 export type Copy = (en: string, ar: string) => string;
 export class DashboardRequestError extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly detail?: string) {
     super('Dashboard request failed');
   }
 }
@@ -24,7 +24,13 @@ export async function dashboardRequest<T>(
       method === 'GET' ? undefined : { 'Content-Type': 'application/json', 'X-Ventro-CSRF': '1' },
     body: method === 'GET' ? undefined : JSON.stringify(options.body ?? {}),
   });
-  if (!response.ok) throw new DashboardRequestError(response.status);
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const detail =
+      body && typeof body === 'object' && 'message' in body &&
+      typeof body.message === 'string' ? body.message : undefined;
+    throw new DashboardRequestError(response.status, detail);
+  }
   return schema.parse(response.status === 204 ? null : await response.json());
 }
 export function useDashboardData<T>(
